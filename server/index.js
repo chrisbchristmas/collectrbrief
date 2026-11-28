@@ -9,6 +9,7 @@ import webhooksRouter from './routes/webhooks.js';
 import adminRouter from './routes/admin.js';
 import publicRouter from './routes/public.js';
 import alertsRouter from './routes/alerts.js';
+import supportRouter from './routes/support.js';
 import { scheduleBriefJob } from './jobs/sendBriefs.js';
 import { scheduleTrialNudgeJob } from './jobs/trialNudges.js';
 import { scheduleSnapshotJob } from './jobs/snapshotPrices.js';
@@ -42,6 +43,7 @@ app.use('/api/subscribers', subscribersRouter);
 app.use('/api/webhooks', webhooksRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/alerts', alertsRouter);
+app.use('/api/support', supportRouter);
 
 // Public pages (shareable briefs, sample brief, SEO market pages)
 app.use('/', publicRouter);

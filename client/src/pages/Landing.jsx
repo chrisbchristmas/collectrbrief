@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import styles from './Landing.module.css'
 import PriceCheck from '../components/PriceCheck.jsx'
+import SupportButton from '../components/SupportButton.jsx'
 
 const NICHES = [
   {
@@ -357,6 +358,10 @@ export default function Landing() {
       <footer className={styles.footer}>
         <div className="container">
           <p>© {new Date().getFullYear()} CollectrBrief · <a href="mailto:hello@collectrbrief.com">hello@collectrbrief.com</a></p>
+          <p style={{ marginTop: '0.4rem', fontSize: '0.8rem' }}>
+            <a href="/app" style={{ color: '#444', marginRight: '1.25rem', fontWeight: 600 }}>📲 Get the free app</a>
+            <SupportButton amount={5} style={{ color: '#444', fontWeight: 600 }}>♥ Support the app</SupportButton>
+          </p>
           <p style={{ marginTop: '0.4rem', fontSize: '0.8rem' }}>
             <a href="/legal#terms" style={{ color: '#888', marginRight: '1.25rem' }}>Terms of Service</a>
             <a href="/legal#privacy" style={{ color: '#888', marginRight: '1.25rem' }}>Privacy Policy</a>

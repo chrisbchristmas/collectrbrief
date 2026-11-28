@@ -566,9 +566,20 @@ function LotValueCalculator({ watchlist, history }) {
 
 export default function Dashboard() {
   const [params] = useSearchParams()
-  const id = params.get('id')
-  const token = params.get('token')
+  let id = params.get('id')
+  let token = params.get('token')
 
+  // Remember sign-in on this device so the installed app opens straight to the dashboard.
+  if (id && token) {
+    try { localStorage.setItem('cb_auth', JSON.stringify({ id, token })) } catch {}
+  } else {
+    try {
+      const saved = JSON.parse(localStorage.getItem('cb_auth') || 'null')
+      if (saved && saved.id && saved.token) {
+        window.location.replace(`/dashboard?id=${encodeURIComponent(saved.id)}&token=${encodeURIComponent(saved.token)}`)
+      }
+    } catch {}
+  }
   const [status, setStatus] = useState('loading')
   const [subscriber, setSubscriber] = useState(null)
   const [history, setHistory] = useState([])
