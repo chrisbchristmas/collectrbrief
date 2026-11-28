@@ -593,7 +593,7 @@ export default function Dashboard() {
       fetch(`${API}/api/subscribers/${id}/history?token=${encodeURIComponent(token)}`).then(r => r.ok ? r.json() : []),
     ])
       .then(([sub, hist]) => {
-        if (sub.error) { setStatus('denied'); return }
+        if (sub.error) { try { localStorage.removeItem('cb_auth') } catch {} ; setStatus('denied'); return }
         setSubscriber(sub)
         setHistory(hist || [])
         const cats = typeof sub.categories === 'string' ? JSON.parse(sub.categories) : (sub.categories || [])
