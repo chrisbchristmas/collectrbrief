@@ -29,7 +29,12 @@ function setAttr(html, tagRe, value) {
   return html.replace(tagRe, (_m, a, _old, c) => a + esc(value) + c)
 }
 
-function page({ title, description, canonical, noindex, body }) {
+// The "/" file can be handed out for another URL (service worker offline fallback, or a host-level
+// fallback rewrite). Clear the home markup before first paint in that case so the visitor never
+// sees a flash of the landing page; the app then renders the right route.
+const GUARD = '<script>if(location.pathname!=="/")document.getElementById("root").innerHTML=""</script>'
+
+function page({ title, description, canonical, noindex, body, guard }) {
   let html = shell
   if (title) {
     html = html.replace(/<title>[\s\S]*?<\/title>/, () => `<title>${esc(title)}</title>`)
@@ -46,7 +51,7 @@ function page({ title, description, canonical, noindex, body }) {
     html = setAttr(html, /(<meta property="og:url" content=")([^"]*)(")/, ORIGIN + canonical)
   }
   if (noindex) html = html.replace('</title>', () => '</title>\n    <meta name="robots" content="noindex,nofollow" />')
-  if (body) html = html.replace('<div id="root"></div>', () => `<div id="root">${body}</div>`)
+  if (body) html = html.replace('<div id="root"></div>', () => `<div id="root">${body}</div>${guard ? GUARD : ''}`)
   return html
 }
 
@@ -73,6 +78,7 @@ for (const r of ROUTES) {
     canonical: r.canonical || seo?.path || r.path,
     noindex: r.noindex || seo?.noindex,
     body,
+    guard: r.path === '/',
   })
   write(r.path === '/' ? 'index.html' : path.join(r.path.slice(1), 'index.html'), html)
 }
