@@ -4,6 +4,7 @@ import { query } from '../db/index.js';
 import { generateBriefForSubscriber } from '../services/briefEngine.js';
 import { sendBrief } from '../services/emailer.js';
 import { signToken } from '../utils/token.js';
+import { notifyOwner, ownerEmail } from '../services/ownerAlert.js';
 
 const router = Router();
 
@@ -139,6 +140,42 @@ router.get('/magic-link/:subscriberId', async (req, res, next) => {
     const origin = process.env.CLIENT_ORIGIN || 'https://collectrbrief.com';
     const url = `${origin}/preferences?id=${r.rows[0].id}&token=${signToken(r.rows[0].id)}`;
     res.json({ email: r.rows[0].email, url });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/test-alert — send one test owner alert and one test message to hello@,
+// so both inboxes can be checked end to end after a config change.
+router.post('/test-alert', async (req, res, next) => {
+  try {
+    const mask = e => String(e).replace(/^(.{3})[^@]*(@.*)$/, '$1***$2');
+    const stamp = new Date().toISOString();
+    const alert = await notifyOwner(
+      'Test alert',
+      [`Sent ${stamp} from the admin test endpoint.`, 'If you can read this, owner alerts reach this inbox.'],
+      { throttleMinutes: 0 }
+    );
+    let hello;
+    try {
+      const r = await sendBrief(
+        'hello@collectrbrief.com',
+        '[CollectrBrief ops] Test of the hello@ address',
+        `<p style="font-family:Arial,Helvetica,sans-serif;font-size:14px">Sent ${stamp}. If you can read this, mail to hello@collectrbrief.com reaches this inbox.</p>`,
+        null
+      );
+      hello = { sent: true, messageId: r.messageId };
+    } catch (e) {
+      hello = { sent: false, error: e.message };
+    }
+    res.json({
+      owner_alert: {
+        to: mask(ownerEmail()),
+        source: process.env.OWNER_ALERT_EMAIL ? 'OWNER_ALERT_EMAIL' : process.env.ADMIN_EMAIL ? 'ADMIN_EMAIL' : 'default',
+        ...alert,
+      },
+      hello,
+    });
   } catch (err) {
     next(err);
   }

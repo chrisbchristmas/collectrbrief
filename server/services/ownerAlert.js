@@ -39,8 +39,9 @@ ${lines.map(l => `<p style="margin:0 0 6px">${esc(l)}</p>`).join('\n')}
 
   const out = { email: false, discord: false };
   try {
-    await sendBrief(ownerEmail(), fullSubject, html, null);
+    const sent = await sendBrief(ownerEmail(), fullSubject, html, null);
     out.email = true;
+    out.messageId = sent?.messageId;
   } catch (err) {
     console.error('[OwnerAlert] email failed:', err.message);
   }
