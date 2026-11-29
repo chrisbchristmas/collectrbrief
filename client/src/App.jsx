@@ -17,10 +17,16 @@ import NotFound from './pages/NotFound.jsx'
 /**
  * Single source of truth for every client route.
  *
- * The build (scripts/prerender.mjs) writes one HTML file per entry here, and the
- * static host has NO catch-all rewrite to index.html: a path that is not in this
- * list returns a real HTTP 404. So a new page MUST be added here to be reachable
- * by direct load / refresh.
+ * The build (scripts/prerender.mjs) writes one HTML file per entry here (<path>/index.html).
+ * The static host (Render) has NO catch-all rewrite to index.html, so a path that is not a
+ * real file returns HTTP 404 with 404.html.
+ *
+ * ADDING A PAGE takes two steps, or it will 404 on direct load / refresh:
+ *   1. add it to ROUTES below;
+ *   2. in the Render dashboard (static site -> Redirects/Rewrites) add a Rewrite rule
+ *      /<path> -> /<path>/index.html  (Render only serves a folder's index.html for the
+ *      trailing-slash URL; do not use a wildcard rule: a rewrite to a missing file returns
+ *      an empty 200).
  *
  *   prerender: true  -> page body is rendered to static HTML at build time (public, crawlable pages)
  *   sitemap: [changefreq, priority] -> listed in sitemap.xml

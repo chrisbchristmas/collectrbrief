@@ -107,7 +107,7 @@
 4. **API rate limiting** — Deploy Redis-backed `express-rate-limit` on all `/api/*` routes (especially `/api/subscribers`, `/api/admin`, `/api/webhooks`).  
 5. **PWA `start_url` auth gate** — Change manifest `start_url` to `"/app?source=pwa"` (public page) and handle auth redirect inside the app.
 ## Fix status (2026-11-29)
-- #1 Soft-404: build now writes one HTML file per route plus `404.html` (client/scripts/prerender.mjs). Real 404s additionally require removing the `/* -> /index.html` rewrite on the Render static site.
+- #1 Soft-404: build now writes one HTML file per route plus `404.html` (client/scripts/prerender.mjs). The Render catch-all rewrite was replaced by one rewrite per route, so unknown URLs return HTTP 404 with the custom page.
 - #3 Dedupe table: `stripe_events` is created by db/schema.sql at startup.
 - #4 Rate limiting: in server/utils/rateLimit.js; 429 path covered by `node scripts/test-rate-limit.mjs` (server/). Retry-After now reports the real wait.
 - #8 Referral double-grant: `referral_credited` is claimed atomically before the Stripe call.
