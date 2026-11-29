@@ -14,6 +14,7 @@ import cron from 'node-cron';
 import { query } from '../db/index.js';
 import { fetchSoldSales } from '../services/cardhedge.js';
 import { SAMPLE_SUBSCRIBER, MARKET_NICHES } from '../services/publicContent.js';
+import { trackJob, notifyOwner } from '../services/ownerAlert.js';
 
 const MAX_KEYWORDS_PER_RUN = 100;
 const RECORDS_PER_FETCH = 40;
@@ -23,7 +24,7 @@ export function scheduleSnapshotJob() {
   // 3am server time daily — well clear of the 8am Sunday brief and 10am nudges
   cron.schedule('0 3 * * *', () => {
     console.log('[Snapshot] Daily run starting...');
-    runSnapshotJob().catch(err => console.error('[Snapshot] Fatal error:', err));
+    trackJob('snapshots', () => runSnapshotJob());
   }, { timezone: 'America/New_York' });
   console.log('[Snapshot] Scheduled: daily at 3:00am');
 }
@@ -80,5 +81,11 @@ export async function runSnapshotJob() {
     .catch(err => console.warn('[Snapshot] Prune failed:', err.message));
 
   console.log('[Snapshot] Done:', JSON.stringify(stats));
+  if (stats.rateLimited || (stats.attempted > 0 && stats.failed > stats.attempted / 2)) {
+    await notifyOwner('Daily price snapshot is failing', [
+      `Attempted ${stats.attempted}, stored ${stats.stored}, failed ${stats.failed}${stats.rateLimited ? ' (price API rate limit hit)' : ''}.`,
+      'Sunday briefs depend on this history. Check the price API key and daily quota.',
+    ], { throttleMinutes: 60 * 20 });
+  }
   return stats;
 }

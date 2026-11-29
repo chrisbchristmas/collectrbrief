@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { query } from '../db/index.js';
 import { verifyToken } from '../utils/token.js';
+import { isPro } from '../utils/plan.js';
 
 const router = Router();
 
@@ -37,6 +38,10 @@ router.post('/:subscriberId', requireMagicToken, async (req, res, next) => {
     }
     const t = parseFloat(threshold);
     if (isNaN(t) || t <= 0) return res.status(400).json({ error: 'threshold must be a positive number' });
+
+    const me = await query(`SELECT plan, subscription_status FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL`, [req.params.subscriberId]);
+    if (me.rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    if (!isPro(me.rows[0])) return res.status(403).json({ error: 'Price alerts are part of Pro. Start the 14-day free trial to switch them on.', upgrade: true });
 
     // Max 20 alerts per subscriber
     const count = await query(

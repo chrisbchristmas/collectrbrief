@@ -587,6 +587,74 @@ function PasteLink() {
   )
 }
 
+// ─── Plan & billing ──────────────────────────────────────────────────────────
+
+function PlanBilling({ subscriber, id, token, billingUnavailable }) {
+  const [pausedUntil, setPausedUntil] = useState(subscriber.paused_until || null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const fmt = d => new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+  const st = subscriber.subscription_status
+  const annual = subscriber.signup_plan === 'annual'
+
+  let label = 'Free plan'
+  let detail = `1 watchlist item, real sold prices every Sunday.`
+  if (st === 'past_due') { label = 'Payment problem'; detail = 'Your last payment did not go through, so briefs are on hold. Update your card to pick back up.' }
+  else if (st === 'canceled') { label = 'Cancelled'; detail = 'Your subscription has ended and briefs have stopped.' }
+  else if (st === 'pending') { label = 'Not started yet'; detail = 'Finish signing up to get your first brief.' }
+  else if (st === 'trialing' && subscriber.has_billing) { label = 'Pro — free trial'; detail = subscriber.trial_ends_at ? `Trial ends ${fmt(subscriber.trial_ends_at)}, then ${annual ? '$99/year' : '$9.99/month'}. Cancel before then and you pay nothing.` : 'Up to 15 items, AI take and price alerts.' }
+  else if (subscriber.is_pro) { label = 'Pro'; detail = 'Up to 15 items, AI take and price alerts.' }
+
+  async function call(path, body) {
+    setBusy(true); setErr('')
+    try {
+      const r = await fetch(`${API}/api/subscribers/${id}/${path}?token=${encodeURIComponent(token)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+      })
+      const data = await r.json()
+      if (!r.ok) throw new Error(data.error || 'Something went wrong')
+      setPausedUntil(path === 'pause' ? data.paused_until : null)
+    } catch (e) { setErr(e.message) }
+    setBusy(false)
+  }
+
+  const linkBtn = { display: 'inline-block', textDecoration: 'none', padding: '8px 18px', fontSize: 13 }
+  const plainBtn = { padding: '7px 14px', fontSize: 13, borderRadius: 6, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
+  const canPause = subscriber.can_pause === true
+
+  return (
+    <div>
+      <p style={{ margin: 0, fontWeight: 700, fontSize: 15, color: '#1a1a1a' }}>{label}{pausedUntil ? ' — paused' : ''}</p>
+      <p style={{ color: '#666', fontSize: 13, margin: '4px 0 14px' }}>
+        {pausedUntil ? `No briefs and no charges until ${fmt(pausedUntil)}. It resumes on its own after that.` : detail}
+      </p>
+      {billingUnavailable && (
+        <p style={{ background: '#fef2f2', color: '#991b1b', padding: '8px 12px', borderRadius: 6, fontSize: 13 }}>
+          The billing page could not be opened just now. Please try again shortly, or email hello@collectrbrief.com and we will sort it out the same day.
+        </p>
+      )}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        {subscriber.upgrade_url && st !== 'past_due' && (
+          <a href={subscriber.upgrade_url} className="btn btn-primary" style={linkBtn}>
+            {st === 'pending' ? 'Finish signing up →' : 'Try Pro free for 14 days →'}
+          </a>
+        )}
+        {subscriber.billing_url && (
+          <a href={subscriber.billing_url} className={st === 'past_due' ? 'btn btn-primary' : undefined} style={st === 'past_due' ? linkBtn : { ...plainBtn, textDecoration: 'none', color: '#1a1a1a' }}>
+            {st === 'past_due' ? 'Update my card →' : 'Billing, card & invoices'}
+          </a>
+        )}
+        {canPause && !pausedUntil && [2, 4, 8].map(w => (
+          <button key={w} type="button" disabled={busy} style={plainBtn} onClick={() => call('pause', { weeks: w })}>Pause {w} wks</button>
+        ))}
+        {pausedUntil && <button type="button" disabled={busy} style={plainBtn} onClick={() => call('resume')}>Resume now</button>}
+        <a href={`/unsubscribe?id=${id}&t=${token}`} style={{ color: '#888', fontSize: 13 }}>Cancel</a>
+      </div>
+      {err && <p style={{ color: '#dc2626', fontSize: 13, marginTop: 10 }}>{err}</p>}
+    </div>
+  )
+}
+
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 export default function Dashboard() {
@@ -669,6 +737,10 @@ export default function Dashboard() {
             Preferences ↗
           </a>
         </div>
+
+        <Section title="Plan & Billing">
+          <PlanBilling subscriber={subscriber} id={id} token={token} billingUnavailable={params.get('billing') === 'unavailable'} />
+        </Section>
 
         <Section title="Collection Value">
           <PortfolioBlock history={history} />

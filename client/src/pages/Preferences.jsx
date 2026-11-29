@@ -22,6 +22,8 @@ export default function Preferences() {
   const [watchlist, setWatchlist] = useState([])
   const [discordUrl, setDiscordUrl] = useState('')
   const [discordStatus, setDiscordStatus] = useState('') // '' | testing | ok | fail
+  const [maxItems, setMaxItems] = useState(15)
+  const [upgradeUrl, setUpgradeUrl] = useState(null)
 
   const API = import.meta.env.VITE_API_URL || ''
 
@@ -44,6 +46,8 @@ export default function Preferences() {
           ? { label: w, keywords: w, purchase_price: '' }
           : { label: w.label || '', keywords: w.keywords || w.label || '', purchase_price: w.purchase_price || '' }))
         setDiscordUrl(data.discord_webhook_url || '')
+        setMaxItems(data.max_items || 15)
+        setUpgradeUrl(data.is_pro ? null : (data.upgrade_url || null))
         setStatus('ready')
       })
       .catch(err => { setError(err.message); setStatus('error') })
@@ -51,7 +55,7 @@ export default function Preferences() {
 
   const updateItem = (i, field, val) =>
     setWatchlist(w => w.map((item, idx) => idx === i ? { ...item, [field]: val } : item))
-  const addItem = () => watchlist.length < 15 && setWatchlist(w => [...w, { label: '', keywords: '', purchase_price: '' }])
+  const addItem = () => watchlist.length < maxItems && setWatchlist(w => [...w, { label: '', keywords: '', purchase_price: '' }])
   const removeItem = (i) => setWatchlist(w => w.filter((_, idx) => idx !== i))
 
   const valid = niche && watchlist.length > 0 && watchlist.every(w => w.label.trim() && w.keywords.trim())
@@ -156,8 +160,16 @@ export default function Preferences() {
             </div>
           ))}
 
-          {watchlist.length < 15 && (
-            <button className={styles.addBtn} onClick={addItem}>+ Add another item ({watchlist.length}/15)</button>
+          {watchlist.length < maxItems && (
+            <button className={styles.addBtn} onClick={addItem}>+ Add another item ({watchlist.length}/{maxItems})</button>
+          )}
+          {upgradeUrl && (
+            <p style={{ background: '#f7f4ee', border: '1px solid #e8e2d6', padding: '0.75rem 1rem', borderRadius: 8, fontSize: '0.9rem', marginTop: '1rem' }}>
+              {watchlist.length > maxItems
+                ? `The free plan tracks ${maxItems} item — remove the others to save, or upgrade to keep them all. `
+                : `The free plan tracks ${maxItems} item. `}
+              <a href={upgradeUrl} style={{ color: '#1a1a1a', fontWeight: 700 }}>Try Pro free for 14 days →</a> Up to 15 items plus the AI take.
+            </p>
           )}
 
           {error && <p className={styles.error}>{error}</p>}

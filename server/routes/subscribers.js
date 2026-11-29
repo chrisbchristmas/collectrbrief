@@ -1,9 +1,33 @@
 // routes/subscribers.js — Subscriber CRUD + Stripe checkout
 import { Router } from 'express';
-import Stripe from 'stripe';
 import { query } from '../db/index.js';
-import { sendWelcome } from '../services/emailer.js';
+import { sendWelcome, sendFreeConfirm, sendManageLink } from '../services/emailer.js';
 import { verifyToken } from '../utils/token.js';
+import { isPro, maxItems, FREE_MAX_ITEMS, PRO_MAX_ITEMS, clientOrigin, accountLink, dashboardLink } from '../utils/plan.js';
+import { stripe, createCheckoutSession, createPortalUrl, pauseSubscriber, resumeSubscriber, annualEnabled, stripeCapabilities } from '../services/billing.js';
+import { sendFirstBrief } from '../services/briefEngine.js';
+import { notifyOwner } from '../services/ownerAlert.js';
+
+// The free plan costs one email per account per week; the email provider's free tier allows 100 a day.
+// New free signups stop at this many active free accounts (paid signups are never capped).
+const FREE_PLAN_CAP = Number(process.env.FREE_PLAN_CAP || 60);
+async function freePlanFull() {
+  const r = await query(
+    `SELECT count(*)::int AS n FROM subscribers
+     WHERE plan='free' AND subscription_status='active' AND unsubscribed_at IS NULL`
+  );
+  return r.rows[0].n >= FREE_PLAN_CAP;
+}
+
+// One "you already have an account" email per address per hour
+const manageLinkSent = new Map();
+function manageLinkAllowed(email) {
+  const now = Date.now();
+  if (manageLinkSent.size > 5000) manageLinkSent.clear();
+  if (now - (manageLinkSent.get(email) || 0) < 3600_000) return false;
+  manageLinkSent.set(email, now);
+  return true;
+}
 
 // Magic-link guard: requires ?token=<hmac> (or x-pref-token header) matching the subscriber id
 function requireMagicToken(req, res, next) {
@@ -26,10 +50,9 @@ function signupLimited(ip) {
   if (signupHits.size > 5000) for (const [k, v] of signupHits) if (!v.some(t => now - t < 3600_000)) signupHits.delete(k);
   return hits.length > 15;
 }
-const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
-// POST /api/subscribers — create subscriber + initiate Stripe checkout
-// Body: { email, first_name, niche, watchlist, plan?: 'monthly'|'annual', ref?: <referrer subscriber id> }
+// POST /api/subscribers — create subscriber, then Stripe checkout (paid) or an email confirmation (free)
+// Body: { email, first_name, niche, watchlist, plan?: 'monthly'|'annual'|'free', ref?: <referrer subscriber id> }
 router.post('/', async (req, res, next) => {
   try {
     if (signupLimited(req.headers['cf-connecting-ip'] || req.ip)) return res.status(429).json({ error: 'Too many signup attempts. Please try again later.' });
@@ -41,9 +64,17 @@ router.post('/', async (req, res, next) => {
     if (!email || !niche || !Array.isArray(watchlist) || watchlist.length === 0) {
       return res.status(400).json({ error: 'email, niche, and watchlist are required' });
     }
-    if (watchlist.length > 15) {
-      return res.status(400).json({ error: 'Maximum 15 watchlist items' });
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
     }
+    const wantsFree = plan === 'free';
+    if (watchlist.length > PRO_MAX_ITEMS) {
+      return res.status(400).json({ error: `Maximum ${PRO_MAX_ITEMS} watchlist items` });
+    }
+    if (wantsFree && watchlist.length > FREE_MAX_ITEMS) {
+      return res.status(400).json({ error: `The free plan tracks ${FREE_MAX_ITEMS} item. Remove the others or start the 14-day Pro trial.` });
+    }
+    const signupPlan = wantsFree ? 'free' : (plan === 'annual' && annualEnabled() ? 'annual' : 'monthly');
 
     // Validate referrer (must be an existing, distinct subscriber)
     let referrerId = null;
@@ -55,82 +86,199 @@ router.post('/', async (req, res, next) => {
       if (r.rows.length > 0) referrerId = r.rows[0].id;
     }
 
-    // Never let an unauthenticated request touch (or learn the id of) a live paying subscriber.
+    // Never let an unauthenticated request touch (or learn the id of) a live account, free or paid:
+    // the address itself is sent its own manage link instead.
+    const cleanEmail = email.toLowerCase().trim();
     const existing = await query(
-      `SELECT 1 FROM subscribers WHERE email=$1 AND stripe_subscription_id IS NOT NULL
+      `SELECT id, first_name FROM subscribers WHERE email=$1
          AND subscription_status IN ('active','trialing','past_due') AND unsubscribed_at IS NULL`,
-      [email.toLowerCase().trim()]
+      [cleanEmail]
     );
     if (existing.rows.length > 0) {
-      return res.status(409).json({ error: 'This email is already subscribed. Use the manage link in your latest brief to change your watchlist.' });
+      if (manageLinkAllowed(cleanEmail)) {
+        sendManageLink(cleanEmail, existing.rows[0].first_name, dashboardLink(existing.rows[0].id), existing.rows[0].id)
+          .catch(e => console.error('[Signup] manage-link email failed:', e.message));
+      }
+      return res.status(409).json({ error: 'This email already has an account. We just emailed you a link to manage it.' });
     }
 
-    // Upsert subscriber
+    if (wantsFree && await freePlanFull()) {
+      return res.status(409).json({ error: 'The free plan is full right now. The 14-day Pro trial is open — you pay nothing if you cancel before it ends.' });
+    }
+
+    // Upsert subscriber (pending until checkout completes or the email is confirmed)
     const result = await query(
-      `INSERT INTO subscribers (email, first_name, niche, watchlist, referred_by, subscription_status)
-       VALUES ($1, $2, $3, $4, $5, 'pending')
+      `INSERT INTO subscribers (email, first_name, niche, watchlist, referred_by, subscription_status, signup_plan)
+       VALUES ($1, $2, $3, $4, $5, 'pending', $6)
        ON CONFLICT (email) DO UPDATE
          SET first_name = EXCLUDED.first_name,
              niche = EXCLUDED.niche,
              watchlist = EXCLUDED.watchlist,
              referred_by = COALESCE(subscribers.referred_by, EXCLUDED.referred_by),
              subscription_status = 'pending',
+             signup_plan = EXCLUDED.signup_plan,
+             plan = 'free',
              unsubscribed_at = NULL,
+             paused_until = NULL,
+             first_brief_sent_at = NULL,
+             checkout_reminder_sent_at = NULL,
              updated_at = NOW()
-       RETURNING id, email, subscription_status`,
-      [email.toLowerCase().trim(), first_name || null, niche, JSON.stringify(watchlist), referrerId]
+       RETURNING id, email, subscription_status, stripe_customer_id`,
+      [cleanEmail, first_name ? String(first_name).slice(0, 100) : null, String(niche).slice(0, 200), JSON.stringify(watchlist), referrerId, signupPlan]
     );
 
     const subscriber = result.rows[0];
 
+    // Free plan: no card. Confirm the address first (double opt-in), then the first brief goes out.
+    if (wantsFree) {
+      await sendFreeConfirm(cleanEmail, first_name, accountLink(subscriber.id, 'confirm'));
+      return res.json({ subscriberId: subscriber.id, checkoutUrl: null, status: 'confirm_email' });
+    }
+
     // If no Stripe, just welcome them and return
     if (!stripe) {
       await query(`UPDATE subscribers SET subscription_status='trialing' WHERE id=$1 AND subscription_status='pending'`, [subscriber.id]);
-      await sendWelcome(email, first_name, subscriber.id);
+      await sendWelcome(cleanEmail, first_name, subscriber.id, { dashUrl: dashboardLink(subscriber.id) });
+      sendFirstBrief(subscriber.id);
       return res.json({ subscriberId: subscriber.id, checkoutUrl: null, status: 'active' });
     }
 
-    // Pick price: annual (if configured and requested) or monthly
-    const priceId = (plan === 'annual' && process.env.STRIPE_ANNUAL_PRICE_ID)
-      ? process.env.STRIPE_ANNUAL_PRICE_ID
-      : process.env.STRIPE_PRICE_ID;
-
-    // Create Stripe checkout session
-    const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
-      payment_method_types: ['card'],
-      customer_email: email.toLowerCase().trim(),
-      line_items: [{
-        price: priceId,
-        quantity: 1,
-      }],
-      metadata: { subscriber_id: subscriber.id, plan: plan === 'annual' ? 'annual' : 'monthly' },
-      success_url: `${process.env.CLIENT_ORIGIN}/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.CLIENT_ORIGIN}/?cancelled=1`,
-      subscription_data: {
-        trial_period_days: 14,
-        metadata: { subscriber_id: subscriber.id },
-      },
-      // Stripe account is shared with another product; override its brand name per session (needs newer API version)
-      branding_settings: { display_name: 'CollectrBrief' },
-    }, { apiVersion: '2025-09-30.clover' });
-
+    const session = await createCheckoutSession(subscriber, signupPlan);
     res.json({ subscriberId: subscriber.id, checkoutUrl: session.url });
   } catch (err) {
     next(err);
   }
 });
 
+// ---- One-click account links (opened from emails and the dashboard; signed token in the URL) ----
+
+// GET /api/subscribers/:id/confirm?token= — free plan: confirm the email address and start.
+// Also the "start free instead" link in the unfinished-checkout reminder.
+router.get('/:id/confirm', requireMagicToken, async (req, res, next) => {
+  try {
+    const origin = clientOrigin();
+    const cur = await query(`SELECT id, subscription_status, unsubscribed_at FROM subscribers WHERE id=$1`, [req.params.id]);
+    if (cur.rows.length === 0) return res.redirect(303, `${origin}/subscribe`);
+    const sub = cur.rows[0];
+    if (sub.unsubscribed_at) return res.redirect(303, `${origin}/subscribe`);
+    if (sub.subscription_status !== 'pending') return res.redirect(303, dashboardLink(sub.id)); // already confirmed / already a customer
+    if (await freePlanFull()) return res.redirect(303, accountLink(sub.id, 'checkout'));
+
+    const done = await query(
+      `UPDATE subscribers SET subscription_status='active', plan='free', signup_plan='free', updated_at=NOW()
+       WHERE id=$1 AND subscription_status='pending' AND unsubscribed_at IS NULL
+       RETURNING email`,
+      [sub.id]
+    );
+    if (done.rows.length > 0) {
+      sendFirstBrief(sub.id); // not awaited; never throws
+      notifyOwner('New free-plan signup', [`${done.rows[0].email} confirmed their email.`], { throttleMinutes: 0 });
+    }
+    res.redirect(303, `${origin}/success?plan=free`);
+  } catch (err) { next(err); }
+});
+
+// GET /api/subscribers/:id/checkout?token=&plan=monthly|annual — start (or resume) the 14-day Pro trial
+router.get('/:id/checkout', requireMagicToken, async (req, res, next) => {
+  try {
+    const cur = await query(
+      `SELECT id, email, subscription_status, stripe_customer_id, stripe_subscription_id, signup_plan, unsubscribed_at
+       FROM subscribers WHERE id=$1`,
+      [req.params.id]
+    );
+    if (cur.rows.length === 0 || cur.rows[0].unsubscribed_at) return res.redirect(303, `${clientOrigin()}/subscribe`);
+    const sub = cur.rows[0];
+    if (!stripe) return res.redirect(303, dashboardLink(sub.id));
+    // Already has a live subscription: send them to billing rather than charge twice.
+    if (sub.stripe_subscription_id && ['active', 'trialing', 'past_due'].includes(sub.subscription_status)) {
+      return res.redirect(303, accountLink(sub.id, 'billing'));
+    }
+    const choice = req.query.plan === 'annual' || (req.query.plan === undefined && sub.signup_plan === 'annual') ? 'annual' : 'monthly';
+    const session = await createCheckoutSession(sub, choice);
+    res.redirect(303, session.url);
+  } catch (err) { next(err); }
+});
+
+// GET /api/subscribers/:id/billing?token= — Stripe billing portal: update card, invoices, cancel
+router.get('/:id/billing', requireMagicToken, async (req, res, next) => {
+  try {
+    const cur = await query(`SELECT id, stripe_customer_id FROM subscribers WHERE id=$1`, [req.params.id]);
+    if (cur.rows.length === 0) return res.redirect(303, `${clientOrigin()}/subscribe`);
+    const sub = cur.rows[0];
+    if (!stripe || !sub.stripe_customer_id) return res.redirect(303, dashboardLink(sub.id));
+    try {
+      res.redirect(303, await createPortalUrl(sub));
+    } catch (e) {
+      console.error('[Billing] portal failed:', e.message);
+      await notifyOwner('Billing portal link failed', [`A customer could not open the billing page.`, `Error: ${e.message}`]);
+      res.redirect(303, `${dashboardLink(sub.id)}&billing=unavailable`);
+    }
+  } catch (err) { next(err); }
+});
+
+// POST /api/subscribers/:id/pause?token= — Body: { weeks: 2|4|8 }. No briefs and no charges until then.
+router.post('/:id/pause', requireMagicToken, async (req, res, next) => {
+  try {
+    const weeks = [2, 4, 8].includes(Number(req.body?.weeks)) ? Number(req.body.weeks) : 4;
+    const cur = await query(
+      `SELECT id, subscription_status, stripe_subscription_id FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL`,
+      [req.params.id]
+    );
+    if (cur.rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    try {
+      const until = await pauseSubscriber(cur.rows[0], weeks);
+      res.json({ success: true, paused_until: until });
+    } catch (e) {
+      console.error('[Billing] pause failed:', e.message);
+      await notifyOwner('A customer could not pause', [`Subscriber ${req.params.id}`, `Stripe said: ${e.message}`.slice(0, 400)]);
+      res.status(502).json({ error: 'Could not pause your billing right now. Please try again in a few minutes.' });
+    }
+  } catch (err) { next(err); }
+});
+
+// POST /api/subscribers/:id/resume?token=
+router.post('/:id/resume', requireMagicToken, async (req, res, next) => {
+  try {
+    const cur = await query(
+      `SELECT id, subscription_status, stripe_subscription_id FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL`,
+      [req.params.id]
+    );
+    if (cur.rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    try {
+      await resumeSubscriber(cur.rows[0]);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('[Billing] resume failed:', e.message);
+      res.status(502).json({ error: 'Could not resume right now. Please try again in a few minutes.' });
+    }
+  } catch (err) { next(err); }
+});
+
 // GET /api/subscribers/:id — get subscriber info (for preferences page, magic-link protected)
 router.get('/:id', requireMagicToken, async (req, res, next) => {
   try {
     const result = await query(
-      `SELECT id, email, first_name, niche, watchlist, categories, subscription_status, created_at, discord_webhook_url
+      `SELECT id, email, first_name, niche, watchlist, categories, subscription_status, created_at, discord_webhook_url,
+              plan, signup_plan, trial_ends_at, paused_until, (stripe_customer_id IS NOT NULL) AS has_billing
        FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL`,
       [req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
-    res.json(result.rows[0]);
+    const row = result.rows[0];
+    const paused = row.paused_until && new Date(row.paused_until) > new Date();
+    const caps = await stripeCapabilities();
+    const live = ['active', 'trialing'].includes(row.subscription_status);
+    res.json({
+      ...row,
+      paused_until: paused ? row.paused_until : null,
+      is_pro: isPro(row),
+      max_items: maxItems(row),
+      // Pausing a paid account also pauses its charges, which needs Stripe to allow it
+      can_pause: live && (!row.has_billing || caps.subscriptions !== false),
+      // Signed links the client can send the browser to (the token is the caller's own)
+      upgrade_url: isPro(row) && row.has_billing ? null : accountLink(row.id, 'checkout'),
+      billing_url: row.has_billing && caps.portal !== false ? accountLink(row.id, 'billing') : null,
+    });
   } catch (err) {
     next(err);
   }
@@ -147,8 +295,13 @@ router.patch('/:id', requireMagicToken, async (req, res, next) => {
     if (first_name !== undefined) { updates.push(`first_name=$${idx++}`); values.push(String(first_name).slice(0, 100)); }
     if (niche !== undefined) { updates.push(`niche=$${idx++}`); values.push(String(niche).slice(0, 200)); }
     if (watchlist !== undefined) {
-      if (!Array.isArray(watchlist) || watchlist.length > 15) {
+      if (!Array.isArray(watchlist) || watchlist.length > PRO_MAX_ITEMS) {
         return res.status(400).json({ error: 'Invalid watchlist' });
+      }
+      const me = await query(`SELECT plan, subscription_status FROM subscribers WHERE id=$1`, [req.params.id]);
+      const cap = maxItems(me.rows[0]);
+      if (watchlist.length > cap) {
+        return res.status(400).json({ error: `Your plan tracks ${cap} item${cap === 1 ? '' : 's'}. Upgrade to Pro to track up to ${PRO_MAX_ITEMS}.`, upgrade: true });
       }
       updates.push(`watchlist=$${idx++}`); values.push(JSON.stringify(watchlist));
     }
@@ -210,18 +363,24 @@ router.post('/:id/watchlist-item', requireMagicToken, async (req, res, next) => 
     }
 
     const r = await query(
-      `SELECT watchlist FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL`,
+      `SELECT watchlist, plan, subscription_status FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL`,
       [req.params.id]
     );
     if (r.rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    const cap = maxItems(r.rows[0]);
 
     const current = Array.isArray(r.rows[0].watchlist) ? r.rows[0].watchlist : [];
     const already = current.some(w => (w.keywords || w.label || '').toLowerCase() === keywords.toLowerCase());
     if (already) {
       return res.json({ success: true, added: false, message: 'Already on your watchlist', count: current.length });
     }
-    if (current.length >= 15) {
-      return res.status(400).json({ error: 'Watchlist is full (15 items) — remove one in Preferences first' });
+    if (current.length >= cap) {
+      return res.status(400).json({
+        error: cap < PRO_MAX_ITEMS
+          ? `The free plan tracks ${cap} item — upgrade to Pro to track up to ${PRO_MAX_ITEMS}`
+          : `Watchlist is full (${cap} items) — remove one in Preferences first`,
+        upgrade: cap < PRO_MAX_ITEMS,
+      });
     }
 
     const updated = [...current, { label, keywords }];
@@ -320,7 +479,14 @@ router.delete('/:id/unsubscribe', requireMagicToken, async (req, res, next) => {
       catch (e) {
         if (e.code !== 'resource_missing') { // already-cancelled is fine
           console.error('[Stripe] Cancel subscription error:', e.message);
-          return res.status(502).json({ error: 'Could not cancel your billing right now. Please try again in a few minutes.' });
+          // A customer who cannot cancel is the worst failure this product can have: tell the owner at once.
+          const who = await query(`SELECT email FROM subscribers WHERE id=$1`, [req.params.id]).catch(() => ({ rows: [] }));
+          await notifyOwner('URGENT: a customer could not cancel', [
+            `${who.rows[0]?.email || req.params.id} tried to cancel and Stripe refused the request.`,
+            `Stripe said: ${e.message}`.slice(0, 400),
+            'Cancel their subscription by hand in the Stripe dashboard today, then fix the cause.',
+          ], { throttleMinutes: 0 });
+          return res.status(502).json({ error: 'We could not cancel your billing automatically. We have been alerted and will cancel it for you today — you will not be charged. You can also email hello@collectrbrief.com.' });
         }
       }
     }

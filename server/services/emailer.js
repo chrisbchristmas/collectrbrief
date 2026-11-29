@@ -52,37 +52,102 @@ export async function sendBrief(toEmail, subject, htmlContent, subscriberId) {
 }
 
 /**
- * Send a welcome email after signup.
+ * Shared shell for the short account emails below.
  */
-export async function sendWelcome(toEmail, firstName, subscriberId) {
-  const subject = `Your first CollectrBrief arrives this Sunday`;
-  const html = `
+function shell(bodyHtml, subscriberId) {
+  return `
 <!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="font-family:Georgia,serif;background:#f9f6f1;margin:0;padding:0">
   <div style="max-width:600px;margin:0 auto;padding:40px 24px">
-    <div style="text-align:center;margin-bottom:32px">
+    <div style="text-align:center;margin-bottom:28px">
       <span style="font-size:28px;font-weight:700;color:#1a1a1a;letter-spacing:-0.5px">CollectrBrief</span>
     </div>
-    <h2 style="color:#1a1a1a;font-size:22px;margin-bottom:16px">You're in${firstName ? `, ${firstName}` : ''} 🎉</h2>
-    <p style="color:#444;line-height:1.7;font-size:16px">
-      Every Sunday morning your personalized market brief lands in your inbox — 
-      what your specific items sold for this week, whether prices are trending up or down, 
-      and an AI-written buy/hold/watch take on your niche.
-    </p>
-    <p style="color:#444;line-height:1.7;font-size:16px">
-      No fluff. No generic market news. Just your items, your prices, your signals.
-    </p>
-    <p style="color:#888;font-size:14px;margin-top:32px">
-      Questions? Reply to this email — we read everything.
-    </p>
+    ${bodyHtml}
+    <p style="color:#888;font-size:14px;margin-top:28px">Questions? Reply to this email — we read everything.</p>
     <p style="color:#888;font-size:14px">— The CollectrBrief team</p>
     ${canSpamFooter(subscriberId)}
   </div>
 </body>
 </html>`;
+}
 
+const P = 'color:#444;line-height:1.7;font-size:16px';
+const H2 = 'color:#1a1a1a;font-size:22px;margin:0 0 16px';
+const button = (href, text) => `
+    <div style="text-align:center;margin:28px 0">
+      <a href="${href}" style="display:inline-block;background:#1a1a1a;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-size:15px;font-weight:600">${text}</a>
+    </div>`;
+const escText = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const hi = firstName => (firstName ? `, ${escText(firstName)}` : '');
+
+/**
+ * Welcome email after checkout. The first brief is generated right away, so this says so
+ * and states plainly when the trial ends and what is charged.
+ * @param {{ trialEndsAt?: Date|string|null, priceText?: string, dashUrl?: string, billingUrl?: string }} info
+ */
+export async function sendWelcome(toEmail, firstName, subscriberId, info = {}) {
+  const { trialEndsAt = null, priceText = '$9.99/month', dashUrl = null, billingUrl = null } = info;
+  const endDate = trialEndsAt ? new Date(trialEndsAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null;
+  const subject = `Welcome to CollectrBrief — your first brief is on its way`;
+  const html = shell(`
+    <h2 style="${H2}">You're in${hi(firstName)} 🎉</h2>
+    <p style="${P}">
+      Your first brief is being put together now and will land in this inbox within a few minutes:
+      what your items actually sold for over the last 7 days, the trend, and an AI-written buy / hold / watch take.
+    </p>
+    <p style="${P}">After that it arrives every Sunday morning. No fluff, no generic market news — just your items.</p>
+    ${endDate ? `<p style="${P}">Your 14-day free trial runs until <strong>${endDate}</strong>. After that it is ${priceText}. Cancel any time before then and you pay nothing.</p>` : ''}
+    ${dashUrl ? button(dashUrl, 'Open my dashboard →') : ''}
+    ${billingUrl ? `<p style="color:#888;font-size:14px;text-align:center">Need to change your card or see invoices? <a href="${billingUrl}" style="color:#888">Manage billing</a></p>` : ''}`, subscriberId);
+  return sendBrief(toEmail, subject, html, null);
+}
+
+/** Free plan: confirm the email address before any brief is sent (double opt-in). */
+export async function sendFreeConfirm(toEmail, firstName, confirmUrl) {
+  const subject = `Confirm your email to start your free CollectrBrief`;
+  const html = shell(`
+    <h2 style="${H2}">One click to start${hi(firstName)}</h2>
+    <p style="${P}">Confirm your email and your first brief — real sold prices for your item over the last 7 days — arrives within a few minutes. Then every Sunday morning.</p>
+    ${button(confirmUrl, 'Confirm and send my first brief →')}
+    <p style="color:#888;font-size:14px">The free plan tracks 1 item. No card, no trial clock. If you did not sign up, ignore this email and nothing happens.</p>`, null);
+  return sendBrief(toEmail, subject, html, null);
+}
+
+/** One-shot reminder for a signup that stopped at the payment page. */
+export async function sendCheckoutReminder(toEmail, firstName, checkoutUrl, freeUrl, subscriberId) {
+  const subject = `Your CollectrBrief watchlist is saved — one step left`;
+  const html = shell(`
+    <h2 style="${H2}">Your watchlist is saved${hi(firstName)}</h2>
+    <p style="${P}">You set up your watchlist but did not finish, so no brief has been sent yet. Pick up where you left off — your first brief arrives minutes after you finish.</p>
+    ${button(checkoutUrl, 'Finish — 14 days free →')}
+    <p style="${P}">Not ready to put a card in? Start on the free plan instead: one item, real sold prices every Sunday, no card.</p>
+    <p style="text-align:center;margin:20px 0"><a href="${freeUrl}" style="color:#1a1a1a;font-weight:700;font-size:15px">Start free with one item →</a></p>
+    <p style="color:#888;font-size:14px">This is the only reminder we will send.</p>`, subscriberId);
+  return sendBrief(toEmail, subject, html, null);
+}
+
+/** A renewal payment failed: say so and link straight to the card update page. */
+export async function sendPaymentFailed(toEmail, firstName, billingUrl, subscriberId) {
+  const subject = `Action needed: your CollectrBrief payment did not go through`;
+  const html = shell(`
+    <h2 style="${H2}">Your payment did not go through${hi(firstName)}</h2>
+    <p style="${P}">We could not charge the card on file for your CollectrBrief subscription. It is usually an expired card or a bank hold.</p>
+    <p style="${P}">Your briefs are on hold until this is sorted. Updating your card takes about a minute:</p>
+    ${button(billingUrl, 'Update my card →')}
+    <p style="color:#888;font-size:14px">We will retry the charge automatically. If you would rather stop, you can cancel from the same page.</p>`, subscriberId);
+  return sendBrief(toEmail, subject, html, null);
+}
+
+/** Someone tried to sign up with an address that already has an account: send that address its own links. */
+export async function sendManageLink(toEmail, firstName, dashUrl, subscriberId) {
+  const subject = `Your CollectrBrief account link`;
+  const html = shell(`
+    <h2 style="${H2}">You already have an account${hi(firstName)}</h2>
+    <p style="${P}">Someone (hopefully you) just tried to sign up with this address. It is already subscribed, so nothing was changed. Use this link to see your dashboard, change your watchlist or manage your plan:</p>
+    ${button(dashUrl, 'Open my dashboard →')}
+    <p style="color:#888;font-size:14px">If this was not you, ignore this email.</p>`, subscriberId);
   return sendBrief(toEmail, subject, html, null);
 }
 
@@ -149,7 +214,7 @@ export async function sendTrialDay3Nudge(toEmail, firstName, watchlistCount, pre
     <div style="text-align:center;margin-bottom:24px">
       <span style="font-size:26px;font-weight:700;color:#1a1a1a;letter-spacing:-0.5px">CollectrBrief</span>
     </div>
-    <h2 style="color:#1a1a1a;font-size:20px;margin-bottom:16px">Hey${firstName ? ` ${firstName}` : ''}, your first brief lands this Sunday</h2>
+    <h2 style="color:#1a1a1a;font-size:20px;margin-bottom:16px">Hey${firstName ? ` ${firstName}` : ''}, your next brief lands this Sunday</h2>
     <p style="color:#444;line-height:1.7;font-size:16px">
       You're tracking <strong>${watchlistCount} item${watchlistCount === 1 ? '' : 's'}</strong> right now.
       ${watchlistCount < 5
@@ -157,7 +222,7 @@ export async function sendTrialDay3Nudge(toEmail, firstName, watchlistCount, pre
         : `Nice list. Make sure every item is as specific as possible (grade, set, year) for the sharpest price matches.`}
     </p>
     <p style="color:#444;line-height:1.7;font-size:16px">
-      Two minutes now saves you a thinner first brief on Sunday.
+      Two minutes now makes Sunday's brief a lot more useful.
     </p>
     <div style="text-align:center;margin:28px 0">
       <a href="${prefsUrl}" style="display:inline-block;background:#1a1a1a;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-size:15px;font-weight:600">
@@ -177,7 +242,7 @@ export async function sendTrialDay3Nudge(toEmail, firstName, watchlistCount, pre
 /**
  * Trial nudge — Day 12: trial ends in 2 days, highest-leverage conversion email.
  */
-export async function sendTrialEndingNudge(toEmail, firstName, trialEndsAt, subscriberId) {
+export async function sendTrialEndingNudge(toEmail, firstName, trialEndsAt, subscriberId, priceText = '$9.99/month') {
   const endDate = new Date(trialEndsAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
   const subject = `Your CollectrBrief trial ends ${endDate} — here's what continues`;
   const html = `
@@ -191,7 +256,7 @@ export async function sendTrialEndingNudge(toEmail, firstName, trialEndsAt, subs
     </div>
     <h2 style="color:#1a1a1a;font-size:20px;margin-bottom:16px">Your trial ends ${endDate}${firstName ? `, ${firstName}` : ''}</h2>
     <p style="color:#444;line-height:1.7;font-size:16px">
-      After that, your card will be charged $9.99/month and your weekly brief keeps arriving every Sunday —
+      After that, your card will be charged ${priceText} and your weekly brief keeps arriving every Sunday —
       no action needed on your end.
     </p>
     <div style="background:#fff;border:1px solid #eee;border-radius:8px;padding:20px 24px;margin:24px 0">
@@ -236,7 +301,7 @@ export async function sendWinBackEmail(toEmail, firstName, resubscribeUrl, subsc
       and your specific items may have moved with them.
     </p>
     <p style="color:#444;line-height:1.7;font-size:16px">
-      Coming back takes 30 seconds — same watchlist setup, same $9.99/month, 14 days free again.
+      Coming back takes 30 seconds — same $9.99/month with 14 days free, or the free plan with one item and no card.
     </p>
     <div style="text-align:center;margin:28px 0">
       <a href="${resubscribeUrl}" style="display:inline-block;background:#1a1a1a;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-size:15px;font-weight:600">

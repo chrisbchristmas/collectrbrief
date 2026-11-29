@@ -2,7 +2,11 @@
 import { Router } from 'express';
 import Stripe from 'stripe';
 import { query } from '../db/index.js';
-import { sendWelcome } from '../services/emailer.js';
+import { sendWelcome, sendPaymentFailed } from '../services/emailer.js';
+import { sendFirstBrief } from '../services/briefEngine.js';
+import { notifyOwner } from '../services/ownerAlert.js';
+import { accountLink, dashboardLink } from '../utils/plan.js';
+import { PRICE_TEXT, stripeCapabilities } from '../services/billing.js';
 
 const router = Router();
 
@@ -44,14 +48,28 @@ router.post('/stripe', async (req, res) => {
       const subscriberId = session.metadata?.subscriber_id;
       if (!subscriberId) break;
 
+      // Trial end and billing interval come from the subscription itself (best effort).
+      let trialEndsAt = null;
+      const planChoice = session.metadata?.plan === 'annual' ? 'annual' : 'monthly';
+      try {
+        const subscription = await stripe.subscriptions.retrieve(session.subscription);
+        if (subscription.trial_end) trialEndsAt = new Date(subscription.trial_end * 1000);
+      } catch (e) {
+        console.error('[Webhook] could not read subscription:', e.message);
+      }
+
       await query(
         `UPDATE subscribers
          SET stripe_customer_id=$1, stripe_subscription_id=$2,
-             subscription_status=$4, plan='pro', updated_at=NOW()
+             subscription_status=$4, plan='pro', signup_plan=$5,
+             trial_ends_at=COALESCE($6, trial_ends_at),
+             trial_day3_sent_at = CASE WHEN plan='pro' THEN trial_day3_sent_at ELSE NULL END,
+             trial_ending_sent_at = CASE WHEN plan='pro' THEN trial_ending_sent_at ELSE NULL END,
+             paused_until=NULL, payment_failed_sent_at=NULL, unsubscribed_at=NULL, updated_at=NOW()
          WHERE id=$3`,
         // Trial signups complete checkout with no payment due: mark 'trialing' so the
         // day-3 / day-12 nudges fire; customer.subscription.updated flips to 'active' at trial end.
-        [session.customer, session.subscription, subscriberId, session.payment_status === 'paid' ? 'active' : 'trialing']
+        [session.customer, session.subscription, subscriberId, session.payment_status === 'paid' ? 'active' : 'trialing', planChoice, trialEndsAt]
       );
 
       // Referral credit: give the referrer one free month (Stripe balance credit), once per referred subscriber.
@@ -91,12 +109,21 @@ router.post('/stripe', async (req, res) => {
         console.error('[Webhook] Referral credit failed:', e.message);
       }
 
-      // Send welcome email
+      // Send welcome email, then the first brief straight away (not awaited: it takes a while
+      // and Stripe needs its 200 quickly; sendFirstBrief never throws and alerts the owner on failure).
       const sub = await query('SELECT email, first_name FROM subscribers WHERE id=$1', [subscriberId]);
       if (sub.rows.length > 0) {
-        await sendWelcome(sub.rows[0].email, sub.rows[0].first_name, subscriberId).catch(e =>
-          console.error('[Webhook] Welcome email failed:', e.message)
-        );
+        await sendWelcome(sub.rows[0].email, sub.rows[0].first_name, subscriberId, {
+          trialEndsAt,
+          priceText: PRICE_TEXT[planChoice],
+          dashUrl: dashboardLink(subscriberId),
+          billingUrl: (await stripeCapabilities()).portal !== false ? accountLink(subscriberId, 'billing') : null,
+        }).catch(async e => {
+          console.error('[Webhook] Welcome email failed:', e.message);
+          await notifyOwner('Welcome email failed for a new customer', [`Subscriber: ${sub.rows[0].email}`, `Error: ${e.message}`]);
+        });
+        sendFirstBrief(subscriberId);
+        notifyOwner('New trial started', [`${sub.rows[0].email} finished checkout (${planChoice}).`], { throttleMinutes: 0 });
       }
       break;
     }
@@ -106,9 +133,15 @@ router.post('/stripe', async (req, res) => {
       const customerId = subscription.customer;
       await query(
         `UPDATE subscribers
-         SET subscription_status=$1, stripe_subscription_id=$2, updated_at=NOW()
+         SET subscription_status=$1, stripe_subscription_id=$2,
+             trial_ends_at=COALESCE($4, trial_ends_at),
+             payment_failed_sent_at = CASE WHEN $1 IN ('active','trialing') THEN NULL ELSE payment_failed_sent_at END,
+             paused_until = CASE WHEN $5 THEN paused_until ELSE NULL END,
+             updated_at=NOW()
          WHERE stripe_customer_id=$3`,
-        [subscription.status, subscription.id, customerId]
+        [subscription.status, subscription.id, customerId,
+          subscription.trial_end ? new Date(subscription.trial_end * 1000) : null,
+          Boolean(subscription.pause_collection)]
       );
       break;
     }
@@ -131,6 +164,20 @@ router.post('/stripe', async (req, res) => {
          WHERE stripe_customer_id=$1`,
         [invoice.customer]
       );
+      // Tell the customer once per failed cycle, with a direct link to update the card.
+      // (The flag is cleared when the subscription returns to active.)
+      const failed = await query(
+        `UPDATE subscribers SET payment_failed_sent_at=NOW()
+         WHERE stripe_customer_id=$1 AND payment_failed_sent_at IS NULL AND unsubscribed_at IS NULL
+         RETURNING id, email, first_name`,
+        [invoice.customer]
+      );
+      for (const s of failed.rows) {
+        await sendPaymentFailed(s.email, s.first_name, accountLink(s.id, 'billing'), s.id).catch(e =>
+          console.error('[Webhook] payment-failed email failed:', e.message)
+        );
+        await notifyOwner('A customer payment failed', [`${s.email} — they were emailed a link to update their card. Stripe retries automatically.`], { throttleMinutes: 0 });
+      }
       break;
     }
 
@@ -139,6 +186,7 @@ router.post('/stripe', async (req, res) => {
   }
   } catch (err) {
     console.error('[Webhook] handler error:', err.message);
+    await notifyOwner('Stripe webhook handler error', [`Event: ${event.type} (${event.id})`, `Error: ${err.message}`, 'Stripe will retry the event.']);
     // Release the claim so Stripe's retry is processed, and tell Stripe to retry.
     await query('DELETE FROM stripe_events WHERE id=$1', [event.id]).catch(() => {});
     return res.sendStatus(500);

@@ -37,7 +37,7 @@ export default function AddItem() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to add item')
-      setMessage(data.added === false ? (data.message || 'Already on your watchlist') : `Added — ${data.count}/15 items tracked`)
+      setMessage(data.added === false ? (data.message || 'Already on your watchlist') : `Added — ${data.count} item${data.count === 1 ? '' : 's'} tracked`)
       setStatus('done')
     } catch (err) {
       setMessage(err.message)
@@ -62,7 +62,7 @@ export default function AddItem() {
       <div className={styles.wrapper}>
         <div className="card">
           <h2 className={styles.stepTitle}>Add to your watchlist</h2>
-          <p className={styles.stepSub}>Confirm the item name — we'll start tracking sold prices for it starting this Sunday.</p>
+          <p className={styles.stepSub}>Confirm the item name — we'll start tracking sold prices for it in your next Sunday brief.</p>
 
           {status === 'done' ? (
             <div style={{ textAlign: 'center', padding: '1.5rem 0' }}>

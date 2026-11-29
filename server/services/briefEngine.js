@@ -6,30 +6,107 @@ import { searchProduct } from './pricecharting.js';
 import { generateCommentary, formatCommentary } from './llm.js';
 import { query } from '../db/index.js';
 import { signToken } from '../utils/token.js';
+import { sendBrief } from './emailer.js';
+import { isPro, FREE_MAX_ITEMS, PRO_MAX_ITEMS, accountLink } from '../utils/plan.js';
+
+/** Sunday (UTC date) of the current week — the week_of key for briefs. */
+export function currentWeekOf() {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - d.getUTCDay())).toISOString().split('T')[0];
+}
+
+/**
+ * Generate + email + mark sent, for one subscriber and week. Never sends the same week twice.
+ * Used by the Sunday job, its retry, and the instant first brief at signup.
+ * @returns {Promise<{status:'sent'|'skipped', briefId?:string, degraded?:boolean}>} throws on failure
+ */
+export async function deliverBrief(subscriber, weekOf, opts = {}) {
+  const already = await query(
+    `SELECT 1 FROM briefs WHERE subscriber_id=$1 AND week_of=$2 AND status='sent' LIMIT 1`,
+    [subscriber.id, weekOf]
+  );
+  if (already.rows.length > 0) return { status: 'skipped' };
+
+  const { briefId, html, metrics, degraded } = await generateBriefForSubscriber(subscriber, weekOf, opts);
+  const subject = opts.first ? `Your first CollectrBrief is here` : buildSubjectLine(metrics, weekOf);
+  try {
+    await sendBrief(subscriber.email, subject, html, subscriber.id);
+  } catch (err) {
+    await query(`UPDATE briefs SET status='failed', error_message=$1 WHERE id=$2 AND status<>'sent'`, [`send: ${err.message}`.slice(0, 500), briefId]).catch(() => {});
+    throw err;
+  }
+  await query(`UPDATE briefs SET status='sent', sent_at=NOW(), error_message=NULL WHERE id=$1`, [briefId]);
+  return { status: 'sent', briefId, degraded };
+}
+
+/**
+ * Instant first brief: sent minutes after signup instead of waiting for Sunday. Never throws.
+ */
+export async function sendFirstBrief(subscriberId) {
+  try {
+    const claim = await query(
+      `UPDATE subscribers SET first_brief_sent_at=NOW()
+       WHERE id=$1 AND first_brief_sent_at IS NULL AND unsubscribed_at IS NULL
+         AND subscription_status IN ('active','trialing')
+       RETURNING *`,
+      [subscriberId]
+    );
+    if (claim.rows.length === 0) return { status: 'skipped' };
+    try {
+      return await deliverBrief(claim.rows[0], currentWeekOf(), { first: true });
+    } catch (err) {
+      // Release the claim so a later attempt (or Sunday's run) is not blocked, and tell the owner.
+      await query(`UPDATE subscribers SET first_brief_sent_at=NULL WHERE id=$1`, [subscriberId]).catch(() => {});
+      console.error('[FirstBrief] failed:', err.message);
+      const { notifyOwner } = await import('./ownerAlert.js');
+      await notifyOwner('First brief failed for a new signup', [`Subscriber: ${claim.rows[0].email}`, `Error: ${err.message}`, 'They will still get the regular Sunday brief.']);
+      return { status: 'failed', error: err.message };
+    }
+  } catch (err) {
+    console.error('[FirstBrief] error:', err.message);
+    return { status: 'failed', error: err.message };
+  }
+}
 
 /**
  * Generate and persist a brief for a single subscriber.
- * Returns the brief row.
+ * Free-plan accounts get their first item's sold prices and no AI take (no LLM call).
+ * opts.first adds a "this is your first brief" note.
  */
-export async function generateBriefForSubscriber(subscriber, weekOf) {
+export async function generateBriefForSubscriber(subscriber, weekOf, opts = {}) {
   const briefId = await createBriefRecord(subscriber.id, weekOf);
+  const pro = isPro(subscriber);
 
   try {
     // 1. Fetch price data for each watchlist item
-    const itemResults = await fetchWatchlistData(subscriber.watchlist, subscriber.categories);
+    const list = Array.isArray(subscriber.watchlist) ? subscriber.watchlist : [];
+    const itemResults = pro
+      ? await fetchWatchlistData(list.slice(0, PRO_MAX_ITEMS), subscriber.categories)
+      : await fetchWatchlistData(list.slice(0, FREE_MAX_ITEMS), []);
 
     // 2. Week-over-week metrics vs last week's brief + biggest mover + portfolio
     const metrics = await computeMetrics(subscriber, itemResults, weekOf);
 
-    // 3. Generate LLM commentary
-    const commentary = await generateCommentary(subscriber, itemResults);
+    // 3. Generate LLM commentary (Pro only). An LLM outage must not stop the brief:
+    //    the sold-price data still goes out and the run is flagged as degraded.
+    let commentary = '';
+    let degraded = false;
+    if (pro) {
+      try {
+        commentary = await generateCommentary(subscriber, itemResults);
+      } catch (err) {
+        degraded = true;
+        console.error(`[Brief] LLM commentary failed for ${subscriber.id}: ${err.message}`);
+      }
+    }
 
     // 4. Render HTML email
-    const html = renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics, briefId);
+    const html = renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics, briefId, { pro, first: Boolean(opts.first) });
 
-    // 5. Persist
+    // 5. Persist (a brief that was already sent keeps its 'sent' status — previews must not re-arm a send)
     await query(
-      `UPDATE briefs SET status='generated', raw_data=$1, generated_html=$2, llm_commentary=$3, metrics=$4
+      `UPDATE briefs SET status = CASE WHEN status='sent' THEN 'sent' ELSE 'generated' END,
+              raw_data=$1, generated_html=$2, llm_commentary=$3, metrics=$4
        WHERE id=$5`,
       [JSON.stringify({ items: itemResults }), html, commentary, JSON.stringify(metrics), briefId]
     );
@@ -39,12 +116,12 @@ export async function generateBriefForSubscriber(subscriber, weekOf) {
       console.warn('[Alerts] Check failed:', err.message)
     );
 
-    return { briefId, html, itemResults, commentary, metrics };
+    return { briefId, html, itemResults, commentary, metrics, degraded };
   } catch (err) {
     await query(
-      `UPDATE briefs SET status='failed', error_message=$1 WHERE id=$2`,
-      [err.message, briefId]
-    );
+      `UPDATE briefs SET status='failed', error_message=$1 WHERE id=$2 AND status<>'sent'`,
+      [String(err.message).slice(0, 500), briefId]
+    ).catch(() => {});
     throw err;
   }
 }
@@ -207,7 +284,7 @@ async function fetchWatchlistData(watchlist, categories = []) {
   );
 }
 
-function renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics = null, briefId = null) {
+function renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics = null, briefId = null, { pro = true, first = false } = {}) {
   const wLabel = weekLabel(weekOf);
   const clientOrigin = process.env.CLIENT_ORIGIN || 'https://collectrbrief.com';
   const apiOrigin = process.env.API_ORIGIN || 'https://collectrbrief-api.onrender.com';
@@ -216,6 +293,21 @@ function renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics =
   const dashUrl = `${clientOrigin}/dashboard?id=${subscriber.id}&token=${signToken(subscriber.id)}`;
   const shareUrl = briefId ? `${apiOrigin}/b/${briefId}?t=${signToken(briefId)}` : null;
   const refUrl = `${clientOrigin}/subscribe?ref=${subscriber.id}`;
+  const upgradeUrl = accountLink(subscriber.id, 'checkout');
+
+  // --- First brief: sent minutes after signup, so say what it is and when the next one comes ---
+  const firstNote = first ? `
+  <div style="background:#fff;border:1px solid #eee;border-radius:8px;padding:14px 20px;margin-bottom:20px;text-align:center">
+    <span style="font-size:14px;color:#444">This is your first brief — the last 7 days of sold prices for your watchlist. From now on it arrives every Sunday morning.</span>
+  </div>` : '';
+
+  // --- Free plan: what Pro adds, in place of the AI take ---
+  const upgradeBlock = pro ? '' : `
+  <div style="background:#1a1a1a;border-radius:8px;padding:24px;margin-bottom:24px;text-align:center">
+    <p style="color:#fff;font-size:17px;font-weight:700;margin:0 0 6px">You're on the free plan — 1 item, sold prices</p>
+    <p style="color:#aaa;font-size:14px;margin:0 0 16px">Pro tracks up to 15 items and adds the AI buy / hold / watch take. 14 days free, then $9.99/month. Cancel anytime.</p>
+    <a href="${upgradeUrl}" style="display:inline-block;background:#fff;color:#1a1a1a;font-weight:700;padding:12px 28px;border-radius:6px;text-decoration:none;font-size:15px">Try Pro free for 14 days →</a>
+  </div>`;
 
   const trendIcon = { up: '📈', down: '📉', stable: '➡️' };
 
@@ -318,6 +410,7 @@ function renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics =
     ${shareUrl ? `<p style="margin:6px 0 0"><a href="${shareUrl}" style="color:#999;font-size:12px">View in browser / share →</a></p>` : ''}
   </div>
 
+  ${firstNote}
   ${wowBanner}
   ${spotlight}
   ${portfolioBlock}
@@ -334,12 +427,14 @@ function renderBriefEmail(subscriber, itemResults, commentary, weekOf, metrics =
     <h2 style="margin:0 0 16px;font-size:16px;text-transform:uppercase;letter-spacing:1px;color:#aaa">Market Take</h2>
     <div style="color:#e8e4dc">${commentaryHtml}</div>
   </div>` : ''}
+  ${upgradeBlock}
 
-  <!-- Referral -->
+  <!-- Referral (Pro only: the reward is a billing credit) -->
+  ${pro ? `
   <div style="background:#fff;border:1px dashed #ccc;border-radius:8px;padding:16px 20px;margin-bottom:24px;text-align:center">
     <p style="margin:0;color:#555;font-size:14px">Know a collector who'd love this?</p>
     <p style="margin:6px 0 0"><a href="${refUrl}" style="color:#1a1a1a;font-weight:700;font-size:14px">Give a friend a month free — get a month free →</a></p>
-  </div>
+  </div>` : ''}
 
   <!-- Footer -->
   <div style="text-align:center;color:#bbb;font-size:12px;padding:16px 0">
@@ -405,7 +500,7 @@ function round2(n) { return Math.round(n * 100) / 100; }
  * Fires an email notification and marks triggered_at for each hit.
  */
 async function checkAndFireAlerts(subscriber, itemResults) {
-  const { default: { sendAlertNotification } } = await import('./emailer.js');
+  const { sendAlertNotification } = await import('./emailer.js');
   const alerts = await query(
     `SELECT id, label, keywords, direction, threshold
      FROM price_alerts

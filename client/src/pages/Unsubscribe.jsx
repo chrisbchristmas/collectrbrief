@@ -17,7 +17,8 @@ export default function Unsubscribe() {
   const [params] = useSearchParams()
   const id = params.get('id')
   const t = params.get('t')
-  const [status, setStatus] = useState('prompt') // prompt | feedback | loading | done | error
+  const [status, setStatus] = useState('prompt') // prompt | feedback | loading | done | paused | error
+  const [pausedUntil, setPausedUntil] = useState(null)
   const [error, setError] = useState('')
   const [reason, setReason] = useState('')
   const [otherText, setOtherText] = useState('')
@@ -47,6 +48,28 @@ export default function Unsubscribe() {
     }
   }
 
+  // Pause instead: no briefs and no charges for a few weeks, then everything resumes on its own.
+  async function pause(weeks) {
+    if (!id || !t) { setError('This link is outdated. Please use the Unsubscribe link in your most recent CollectrBrief email.'); setStatus('error'); return }
+    setStatus('loading')
+    try {
+      const API = import.meta.env.VITE_API_URL || ''
+      const res = await fetch(`${API}/api/subscribers/${id}/pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-pref-token': t },
+        body: JSON.stringify({ weeks }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not pause')
+      setPausedUntil(data.paused_until)
+      setStatus('paused')
+    } catch (err) {
+      // Back to the choice, so unsubscribing is still one click away
+      setError(err.message)
+      setStatus('prompt')
+    }
+  }
+
   return (
     <div className={styles.page}>
       <div className={styles.card}>
@@ -54,10 +77,24 @@ export default function Unsubscribe() {
           <>
             <div className={styles.icon}>💌</div>
             <h2 className={styles.title}>Unsubscribe from CollectrBrief?</h2>
-            <p className={styles.body}>You'll stop receiving your weekly market brief. Your Stripe subscription will also be cancelled.</p>
+            <p className={styles.body}>You'll stop receiving your weekly market brief. Any paid subscription is cancelled too — no further charges.</p>
             <button className="btn btn-primary" style={{ background: '#dc2626', marginTop: '1rem' }} onClick={goToFeedback}>
               Yes, unsubscribe me
             </button>
+            <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid #eee' }}>
+              <p className={styles.body} style={{ fontSize: '0.9rem', marginBottom: '0.6rem' }}>
+                Just need a break? Pause instead — no briefs and no charges, then it picks back up by itself.
+              </p>
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                {[2, 4, 8].map(w => (
+                  <button key={w} type="button" onClick={() => pause(w)}
+                    style={{ padding: '0.5rem 0.9rem', borderRadius: 6, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.9rem' }}>
+                    Pause {w} weeks
+                  </button>
+                ))}
+              </div>
+            </div>
+            {error && <p style={{ color: '#dc2626', fontSize: '0.9rem' }}>{error}</p>}
             <div style={{ marginTop: '0.75rem' }}>
               <a href="/" style={{ color: '#888', fontSize: '0.9rem' }}>Actually, keep my subscription →</a>
             </div>
@@ -100,6 +137,17 @@ export default function Unsubscribe() {
             <div className={styles.icon}>✓</div>
             <h2 className={styles.title}>You've been unsubscribed</h2>
             <p className={styles.body}>No more briefs. Your subscription has been cancelled.</p>
+            <a href="/" className={styles.homeLink}>← Back to home</a>
+          </>
+        )}
+        {status === 'paused' && (
+          <>
+            <div className={styles.icon}>⏸</div>
+            <h2 className={styles.title}>Paused</h2>
+            <p className={styles.body}>
+              No briefs and no charges until {pausedUntil ? new Date(pausedUntil).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'the pause ends'}.
+              It resumes on its own after that. You can resume sooner, or cancel, from your dashboard.
+            </p>
             <a href="/" className={styles.homeLink}>← Back to home</a>
           </>
         )}

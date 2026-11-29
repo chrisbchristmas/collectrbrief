@@ -135,3 +135,44 @@ CREATE TABLE IF NOT EXISTS stripe_events (
   received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+
+-- === v8 additions (idempotent) ===
+
+-- Record of every scheduled job run: lets /api/health/ops and the owner alerts see a job that
+-- failed, crashed or never ran (briefs once failed silently for nine Sundays).
+CREATE TABLE IF NOT EXISTS job_runs (
+  id          BIGSERIAL PRIMARY KEY,
+  job         TEXT NOT NULL,              -- 'briefs' | 'nudges' | 'snapshots'
+  started_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  finished_at TIMESTAMPTZ,
+  ok          BOOLEAN,
+  stats       JSONB,
+  error       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, started_at DESC);
+
+-- Pause instead of cancel: no briefs (and no charges) until this time
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS paused_until TIMESTAMPTZ;
+-- One-shot emails
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS checkout_reminder_sent_at TIMESTAMPTZ;
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS payment_failed_sent_at TIMESTAMPTZ;
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS first_brief_sent_at TIMESTAMPTZ;
+-- What the visitor picked at signup: 'free' | 'monthly' | 'annual'
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS signup_plan TEXT;
+
+-- One brief per subscriber per week. Without this, "ON CONFLICT DO NOTHING" in createBriefRecord
+-- never conflicted and admin previews piled up duplicate rows. Extra rows are removed first, keeping
+-- the sent one (else the newest). Wrapped so a surprise can never block startup.
+DO $$
+BEGIN
+  DELETE FROM briefs b USING (
+    SELECT id, row_number() OVER (
+      PARTITION BY subscriber_id, week_of
+      ORDER BY (status = 'sent') DESC, created_at DESC, id DESC
+    ) AS rn FROM briefs
+  ) d
+  WHERE b.id = d.id AND d.rn > 1 AND b.status <> 'sent';
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_briefs_subscriber_week ON briefs(subscriber_id, week_of);
+EXCEPTION WHEN others THEN
+  RAISE NOTICE 'briefs unique index skipped: %', SQLERRM;
+END $$;

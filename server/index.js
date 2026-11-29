@@ -14,6 +14,7 @@ import { scheduleBriefJob } from './jobs/sendBriefs.js';
 import { scheduleTrialNudgeJob } from './jobs/trialNudges.js';
 import { scheduleSnapshotJob } from './jobs/snapshotPrices.js';
 import { applyApiLimits } from './utils/rateLimit.js';
+import { opsStatus, notifyOwner } from './services/ownerAlert.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -35,11 +36,25 @@ applyApiLimits(app);
 // Health check
 app.get('/health', (req, res) => res.json({ status: 'ok', ts: new Date().toISOString() }));
 
+// Operations status for an outside uptime monitor: 200 when healthy, 503 with the reasons when not.
+// No personal data. Catches the failure that once went unseen for nine Sundays.
+app.get('/api/health/ops', async (req, res) => {
+  try {
+    const status = await opsStatus();
+    res.status(status.ok ? 200 : 503).json({ status: status.ok ? 'ok' : 'degraded', ...status, ts: new Date().toISOString() });
+  } catch (err) {
+    res.status(503).json({ status: 'error', ok: false, issues: ['status check failed'], ts: new Date().toISOString() });
+  }
+});
+
 // Public config for the client (no secrets)
 app.get('/api/config', (req, res) => res.json({
   annualEnabled: Boolean(process.env.STRIPE_ANNUAL_PRICE_ID),
   monthlyPrice: 9.99,
   annualPrice: 99,
+  freePlan: true,
+  freeMaxItems: 1,
+  proMaxItems: 15,
 }));
 
 // API routes
@@ -56,14 +71,20 @@ app.use('/', publicRouter);
 app.use((err, req, res, _next) => {
   console.error('[Express]', err);
   const status = err.status || 500;
+  if (status >= 500) notifyOwner('API error (500)', [`${req.method} ${req.path}`, String(err.message)], { throttleMinutes: 120 });
   res.status(status).json({ error: status < 500 ? err.message : 'Internal server error' });
 });
 
 async function start() {
   await runMigrations();
-  scheduleBriefJob();
-  scheduleTrialNudgeJob();
-  scheduleSnapshotJob();
+  // DISABLE_JOBS=1 runs the API without the schedulers (local development against the live database).
+  if (process.env.DISABLE_JOBS === '1') {
+    console.log('[Server] Scheduled jobs disabled (DISABLE_JOBS=1)');
+  } else {
+    scheduleBriefJob();
+    scheduleTrialNudgeJob();
+    scheduleSnapshotJob();
+  }
   app.listen(PORT, () => console.log(`[Server] CollectrBrief API listening on :${PORT}`));
 }
 

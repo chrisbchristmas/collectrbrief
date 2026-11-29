@@ -54,7 +54,11 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Can I cancel anytime?',
-    a: "Yes, with one click from any brief email or your dashboard — no phone calls, no retention offers, no hoops. Cancel and you'll stop being charged at the end of your current billing period.",
+    a: "Yes, from any brief email or your dashboard — no phone calls, no hoops. Cancelling stops your briefs and your billing straight away; cancel during the 14-day trial and you are never charged. If you only need a break, you can pause for a few weeks instead.",
+  },
+  {
+    q: 'Is there a free plan?',
+    a: 'Yes. The free plan tracks one item and emails you its real sold prices every Sunday — no card needed. Pro ($9.99/month after a 14-day free trial) tracks up to 15 items and adds the AI buy / hold / watch take and price alerts.',
   },
   {
     q: "What if my item isn't tracked yet?",
@@ -111,7 +115,10 @@ export default function Landing() {
           <button className="btn btn-primary" style={{ fontSize: '1.1rem', padding: '0.9rem 2.25rem' }} onClick={() => navigate('/subscribe')}>
             Start my free 14-day trial
           </button>
-          <p className={styles.heroNote}>$9.99/month after trial · Cancel anytime</p>
+          <p className={styles.heroNote}>
+            $9.99/month after trial · Cancel anytime · or{' '}
+            <a href="/subscribe?plan=free" onClick={(e) => { e.preventDefault(); navigate('/subscribe?plan=free') }} style={{ color: 'inherit', textDecoration: 'underline' }}>start free with one item</a>
+          </p>
           <p style={{ marginTop: '0.5rem' }}>
             <a
               href={`${import.meta.env.VITE_API_URL || 'https://collectrbrief-api.onrender.com'}/sample`}
@@ -280,9 +287,25 @@ export default function Landing() {
           src="https://images.unsplash.com/photo-1607310073276-9f48dec47340?w=400&h=400&fit=crop&q=70&auto=format" alt="" />
         <div className="container" style={{ textAlign: 'center' }}>
           <h2 className={styles.sectionTitle}>Simple pricing</h2>
-          <div className={styles.priceCard}>
+          <div style={{ display: 'flex', gap: '1.5rem', justifyContent: 'center', alignItems: 'stretch', flexWrap: 'wrap' }}>
+          <div className={styles.priceCard} style={{ margin: 0, flex: '1 1 280px', maxWidth: 380 }}>
+            <div className={styles.priceAmount}>$0<span>/forever</span></div>
+            <p className={styles.priceDesc}>Free. One item, no card.</p>
+            <ul className={styles.priceFeatures}>
+              <li>✓ 1 watchlist item</li>
+              <li>✓ Weekly sold prices, every Sunday</li>
+              <li>✓ Price trend (up / stable / down)</li>
+              <li>✓ First brief minutes after you sign up</li>
+              <li>✓ Upgrade or leave whenever you like</li>
+            </ul>
+            <button className="btn" style={{ width: '100%', marginTop: '1.5rem', fontSize: '1.05rem', border: '2px solid #1a1a1a', background: '#fff', color: '#1a1a1a', cursor: 'pointer' }} onClick={() => navigate('/subscribe?plan=free')}>
+              Start free
+            </button>
+            <p style={{ color: '#888', fontSize: '0.85rem', marginTop: '0.75rem' }}>No card · No trial clock</p>
+          </div>
+          <div className={styles.priceCard} style={{ margin: 0, flex: '1 1 280px', maxWidth: 380 }}>
             <div className={styles.priceAmount}>$9.99<span>/month</span></div>
-            <p className={styles.priceDesc}>Everything included. No tiers, no add-ons.</p>
+            <p className={styles.priceDesc}>Pro. Everything included, no add-ons.</p>
             <ul className={styles.priceFeatures}>
               <li>✓ Up to 15 watchlist items</li>
               <li>✓ Weekly sold prices from eBay, Goldin, TCGplayer & more</li>
@@ -299,6 +322,7 @@ export default function Landing() {
               Start free 14-day trial
             </button>
             <p style={{ color: '#888', fontSize: '0.85rem', marginTop: '0.75rem' }}>No charge for 14 days · Cancel anytime</p>
+          </div>
           </div>
         </div>
       </section>

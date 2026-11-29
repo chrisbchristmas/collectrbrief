@@ -42,7 +42,7 @@ Once verified, submit the sitemap: Sitemaps → enter `sitemap.xml` → Submit.
 >
 > Every Sunday it emails me: actual sold prices for my watchlist (eBay/Heritage/Fanatics), whether each item trended up or down vs last week, and what my collection is worth vs what I paid for it.
 >
-> It's $9.99/mo after a 14-day free trial (no card required to start). Works for cards, comics, coins, TCG, whatever you collect.
+> Free for one item (no card). Pro is $9.99/mo after a 14-day free trial (card needed for the trial) for up to 15 items plus the AI take. Works for cards, comics, coins, TCG, whatever you collect.
 >
 > collectrbrief.com — happy to answer questions or take feature requests from actual collectors.
 

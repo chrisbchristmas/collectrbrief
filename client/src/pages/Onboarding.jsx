@@ -61,15 +61,24 @@ export default function Onboarding() {
   const [form, setForm] = useState({ email: '', first_name: '', niche: '' })
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [watchlist, setWatchlist] = useState([{ label: '', keywords: '' }])
-  const [plan, setPlan] = useState('monthly')
+  const [plan, setPlan] = useState(params.get('plan') === 'free' ? 'free' : 'monthly')
   const [annualEnabled, setAnnualEnabled] = useState(false)
+  const [freeEnabled, setFreeEnabled] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [confirmSent, setConfirmSent] = useState(false)
 
   useEffect(() => {
     const API = import.meta.env.VITE_API_URL || ''
-    fetch(`${API}/api/config`).then(r => r.json()).then(c => setAnnualEnabled(Boolean(c.annualEnabled))).catch(() => {})
+    fetch(`${API}/api/config`).then(r => r.json()).then(c => {
+      setAnnualEnabled(Boolean(c.annualEnabled))
+      setFreeEnabled(c.freePlan !== false)
+    }).catch(() => {})
   }, [])
+
+  const isFree = plan === 'free' && freeEnabled
+  // The free plan tracks one item: the first on the list.
+  const submitList = isFree ? watchlist.slice(0, 1) : watchlist
 
   const set = (field, val) => setForm(f => ({ ...f, [field]: val }))
 
@@ -111,8 +120,8 @@ export default function Onboarding() {
           first_name: form.first_name.trim() || null,
           age_confirmed: ageConfirmed,
           niche: form.niche,
-          watchlist: watchlist.map(w => ({ label: w.label.trim(), keywords: w.keywords.trim() })),
-          plan,
+          watchlist: submitList.map(w => ({ label: w.label.trim(), keywords: w.keywords.trim() })),
+          plan: isFree ? 'free' : plan,
           ref: ref || undefined,
         }),
       })
@@ -122,6 +131,10 @@ export default function Onboarding() {
       if (data.checkoutUrl) {
         // Redirect to Stripe checkout
         window.location.href = data.checkoutUrl
+      } else if (data.status === 'confirm_email') {
+        // Free plan: no card — the email address is confirmed first
+        setConfirmSent(true)
+        setLoading(false)
       } else {
         // No Stripe configured — dev mode
         navigate('/success')
@@ -131,6 +144,25 @@ export default function Onboarding() {
       setLoading(false)
     }
   }
+
+  if (confirmSent) return (
+    <div className={styles.page}>
+      <div className={styles.header}>
+        <a href="/" className={styles.logo}>CollectrBrief</a>
+      </div>
+      <div className={styles.wrapper}>
+        <div className="card" style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: '2.5rem' }}>📬</div>
+          <h2 className={styles.stepTitle}>Check your inbox</h2>
+          <p className={styles.stepSub}>
+            We sent a confirmation link to <strong>{form.email}</strong>. Click it and your first brief arrives within a few minutes.
+          </p>
+          <p style={{ color: '#888', fontSize: '0.85rem' }}>Nothing after a couple of minutes? Check spam or promotions, or go back and re-enter your address.</p>
+          <button className={styles.backBtn} onClick={() => setConfirmSent(false)}>← Back</button>
+        </div>
+      </div>
+    </div>
+  )
 
   return (
     <div className={styles.page}>
@@ -155,7 +187,7 @@ export default function Onboarding() {
           {step === 0 && (
             <div>
               <h2 className={styles.stepTitle}>Tell us about yourself</h2>
-              <p className={styles.stepSub}>Takes 2 minutes. Your brief arrives this Sunday.</p>
+              <p className={styles.stepSub}>Takes 2 minutes. Your first brief arrives minutes after you finish, then every Sunday.</p>
               <div className={styles.field}>
                 <label>Email address *</label>
                 <input type="email" placeholder="you@example.com" value={form.email} onChange={e => set('email', e.target.value)} />
@@ -234,29 +266,40 @@ export default function Onboarding() {
           {/* Step 2 — Review */}
           {step === 2 && (
             <div>
-              <h2 className={styles.stepTitle}>Review & start your trial</h2>
-              <p className={styles.stepSub}>14 days free. Cancel anytime.</p>
+              <h2 className={styles.stepTitle}>{isFree ? 'Review & start free' : 'Review & start your trial'}</h2>
+              <p className={styles.stepSub}>
+                {isFree
+                  ? 'Free for one item. No card needed.'
+                  : `14 days free, then ${plan === 'annual' && annualEnabled ? '$99/year' : '$9.99/month'}. Cancel anytime before the trial ends and you pay nothing.`}
+              </p>
 
-              {annualEnabled && (
-                <div style={{ display: 'flex', gap: '0.75rem', margin: '0 0 1.25rem' }}>
-                  {[
-                    { key: 'monthly', title: '$9.99/mo', sub: 'Billed monthly' },
-                    { key: 'annual', title: '$99/yr', sub: '2 months free' },
-                  ].map(p => (
-                    <button
-                      key={p.key}
-                      onClick={() => setPlan(p.key)}
-                      style={{
-                        flex: 1, padding: '0.9rem', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit',
-                        border: plan === p.key ? '2px solid #1a1a1a' : '1px solid #ddd',
-                        background: plan === p.key ? '#f7f4ee' : '#fff',
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{p.title}</div>
-                      <div style={{ color: '#888', fontSize: '0.8rem' }}>{p.sub}</div>
-                    </button>
-                  ))}
-                </div>
+              <div style={{ display: 'flex', gap: '0.75rem', margin: '0 0 1.25rem', flexWrap: 'wrap' }}>
+                {[
+                  { key: 'monthly', title: 'Pro · $9.99/mo', sub: '14 days free · up to 15 items + AI take' },
+                  ...(annualEnabled ? [{ key: 'annual', title: 'Pro · $99/yr', sub: '14 days free · 2 months free' }] : []),
+                  ...(freeEnabled ? [{ key: 'free', title: 'Free · $0', sub: '1 item · sold prices · no card' }] : []),
+                ].map(p => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    aria-pressed={plan === p.key}
+                    onClick={() => setPlan(p.key)}
+                    style={{
+                      flex: '1 1 150px', padding: '0.9rem', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit',
+                      border: plan === p.key ? '2px solid #1a1a1a' : '1px solid #ddd',
+                      background: plan === p.key ? '#f7f4ee' : '#fff',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{p.title}</div>
+                    <div style={{ color: '#888', fontSize: '0.8rem' }}>{p.sub}</div>
+                  </button>
+                ))}
+              </div>
+
+              {isFree && watchlist.length > 1 && (
+                <p style={{ background: '#fef9c3', color: '#713f12', padding: '0.5rem 0.9rem', borderRadius: 6, fontSize: '0.85rem' }}>
+                  The free plan tracks one item, so only <strong>{watchlist[0].label}</strong> will be tracked. Choose Pro to track all {watchlist.length}.
+                </p>
               )}
 
               {ref && (
@@ -274,8 +317,8 @@ export default function Onboarding() {
                 <div>{form.niche}</div>
               </div>
               <div className={styles.reviewSection}>
-                <div className={styles.reviewLabel}>Watchlist ({watchlist.length} items)</div>
-                {watchlist.map((w, i) => (
+                <div className={styles.reviewLabel}>Watchlist ({submitList.length} {submitList.length === 1 ? 'item' : 'items'})</div>
+                {submitList.map((w, i) => (
                   <div key={i} className={styles.reviewItem}>
                     <strong>{w.label}</strong>
                     <span style={{ color: '#888', fontSize: '0.85rem', display: 'block' }}>Keywords: {w.keywords}</span>
@@ -286,7 +329,9 @@ export default function Onboarding() {
               {error && <p className={styles.error}>{error}</p>}
 
               <button className="btn btn-primary" style={{ width: '100%', marginTop: '1.5rem', fontSize: '1.05rem' }} onClick={submit} disabled={loading}>
-                {loading ? 'Redirecting to checkout…' : 'Start 14-day free trial →'}
+                {isFree
+                  ? (loading ? 'Sending your confirmation email…' : 'Start free — no card needed →')
+                  : (loading ? 'Redirecting to checkout…' : 'Start 14-day free trial →')}
               </button>
               <div className={styles.stepNav} style={{ marginTop: '0.75rem' }}>
                 <button className={styles.backBtn} onClick={() => setStep(1)}>← Back</button>
