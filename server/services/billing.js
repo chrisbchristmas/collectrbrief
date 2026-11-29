@@ -53,7 +53,9 @@ async function probe(fn, previous) {
 }
 export async function stripeCapabilities() {
   if (!stripe) return { portal: false, subscriptions: false };
-  if (caps.checkedAt && Date.now() - caps.checkedAt < 6 * 3_600_000) return caps;
+  // A failing result is rechecked after ten minutes, so fixing the key in Stripe clears the warning quickly.
+  const failing = caps.portal === false || caps.subscriptions === false;
+  if (caps.checkedAt && Date.now() - caps.checkedAt < (failing ? 600_000 : 6 * 3_600_000)) return caps;
   caps.portal = await probe(() => stripe.billingPortal.sessions.create({ customer: 'cus_capability_probe', return_url: clientOrigin() }), caps.portal);
   caps.subscriptions = await probe(() => stripe.subscriptions.update('sub_capability_probe', { metadata: { probe: '1' } }), caps.subscriptions);
   caps.checkedAt = Date.now();
