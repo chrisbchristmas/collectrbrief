@@ -74,6 +74,12 @@ const FAQ_ITEMS = [
   },
 ]
 
+const SAMPLE_WEEK = (() => {
+  const d = new Date()
+  d.setDate(d.getDate() - d.getDay())
+  return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+})()
+
 export default function Landing() {
   const navigate = useNavigate()
   const [faqOpen, setFaqOpen] = useState(null)
@@ -164,7 +170,7 @@ export default function Landing() {
           <div className={styles.emailMock}>
             <div className={styles.emailHeader}>
               <strong>CollectrBrief</strong>
-              <span style={{ color: '#888', fontSize: '0.85rem' }}>Week of July 27, 2025</span>
+              <span style={{ color: '#888', fontSize: '0.85rem' }}>Week of {SAMPLE_WEEK}</span>
             </div>
             <div className={styles.emailItem}>
               <div className={styles.itemLabel}>📈 PSA 10 Charizard Base Set</div>
@@ -196,7 +202,7 @@ export default function Landing() {
             gap: '1rem', maxWidth: 860, margin: '0 auto',
           }}>
             {[
-              { stat: '7 marketplaces', body: 'eBay, Goldin, TCGplayer, Lelands, SCP, Hake\u2019s & REA — one clean feed.' },
+              { stat: '8 marketplaces', body: 'eBay, Goldin, TCGplayer, Lelands, SCP, Hake’s, REA & Fanatics Collect — one clean feed.' },
               { stat: 'Real sold prices', body: 'Actual completed sales — never asking prices or estimates. Check the sample brief and verify every listing yourself.' },
               { stat: 'True final prices', body: 'Best-offer sales show the negotiated price, not the sticker. Most trackers can\u2019t see this.' },
               { stat: 'No lock-in', body: '14-day free trial, cancel in two clicks from any email. Your data is deleted on request.' },

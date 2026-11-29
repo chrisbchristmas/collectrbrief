@@ -13,7 +13,7 @@ export default function Compare130point() {
         { feature: 'Time cost', us: 'Zero ongoing effort after setup — one email to read.', them: '20–30 minutes per session if you check multiple items regularly.' },
         { feature: 'AI commentary', us: 'Buy / hold / watch take written for each tracked item.', them: 'Raw sold-listing data only, no interpretation.' },
         { feature: 'Trend tracking', us: 'Week-over-week price direction shown automatically.', them: 'You compare past searches yourself to spot trends.' },
-        { feature: 'Data sources', us: 'eBay, Goldin, TCGplayer, Lelands, and major auction houses.', them: 'eBay sold and best-offer listings.' },
+        { feature: 'Data sources', us: 'eBay, Goldin, TCGplayer, Lelands, Fanatics Collect and other major auction houses.', them: 'eBay sold and best-offer listings.' },
         { feature: 'Starting price', us: '$9.99/month · 14-day free trial', them: 'Free' },
       ]}
       honestTitle="When 130point might be the better fit"

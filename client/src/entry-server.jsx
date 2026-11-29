@@ -1,7 +1,7 @@
 // Build-time only: rendered by scripts/prerender.mjs to produce one static HTML file per route.
 import React from 'react'
 import { renderToString } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server'
+import { StaticRouter } from 'react-router'
 import App, { ROUTES as APP_ROUTES } from './App.jsx'
 
 export const ROUTES = APP_ROUTES.map(({ element, ...meta }) => meta)
