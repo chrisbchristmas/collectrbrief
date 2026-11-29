@@ -21,7 +21,11 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: CLIENT_ORIGIN
-        value: https://collectrbrief.onrender.com
+        value: https://www.collectrbrief.com
+      - key: CARDHEDGE_API_KEY
+        sync: false
+      - key: COMPANY_MAILING_ADDRESS
+        sync: false
       - key: PORT
         value: 3001
 

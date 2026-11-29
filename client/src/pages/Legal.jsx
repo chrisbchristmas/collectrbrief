@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import styles from './Legal.module.css'
+import useSeo from '../hooks/useSeo.js'
 
 const SECTIONS = [
   { id: 'terms', label: 'Terms of Service' },
@@ -9,6 +10,7 @@ const SECTIONS = [
 ]
 
 export default function Legal() {
+  useSeo({ title: 'Terms, Privacy & Disclaimer | CollectrBrief', description: 'CollectrBrief terms of service, privacy policy and financial disclaimer.', path: '/legal' })
   const navigate = useNavigate()
   const { hash } = useLocation()
 

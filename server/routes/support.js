@@ -18,7 +18,7 @@ function throttled(ip) {
 }
 
 router.post('/', async (req, res) => {
-  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+  const ip = String(req.headers['cf-connecting-ip'] || req.ip || '');
   if (throttled(ip)) return res.status(429).json({ error: 'Too many requests, try again later' });
   if (!stripe) return res.status(503).json({ error: 'Tips are temporarily unavailable' });
   const amount = Math.round(Number(req.body?.amount));

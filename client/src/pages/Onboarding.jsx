@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './Onboarding.module.css'
 import ExitIntent from '../components/ExitIntent.jsx'
+import useSeo from '../hooks/useSeo.js'
 
 const NICHES = [
   'Sports Cards', 'Pokémon', 'Vintage Comics', 'Coins & Currency',
@@ -52,6 +53,7 @@ const STARTER_PICKS = {
 const STEPS = ['Your details', 'Your watchlist', 'Review & subscribe']
 
 export default function Onboarding() {
+  useSeo({ title: 'Start your free trial | CollectrBrief', description: 'Start your 14-day free CollectrBrief trial: real sold prices, alerts and AI takes for your collection.', path: '/subscribe' })
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const ref = params.get('ref') || ''

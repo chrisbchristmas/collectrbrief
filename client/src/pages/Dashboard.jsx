@@ -562,6 +562,30 @@ function LotValueCalculator({ watchlist, history }) {
   )
 }
 
+// iPhone home-screen apps keep their own storage, so email links (which open Safari) cannot sign the app in.
+// Letting the user paste the link once fixes that.
+function PasteLink() {
+  const [val, setVal] = useState('')
+  const [err, setErr] = useState('')
+  function go(e) {
+    e.preventDefault()
+    try {
+      const u = new URL(val.trim())
+      const id = u.searchParams.get('id'); const token = u.searchParams.get('token')
+      if (!id || !token) throw new Error('bad')
+      window.location.replace(`/dashboard?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`)
+    } catch { setErr('That does not look like a dashboard link. Copy the full "My dashboard" link from your email.') }
+  }
+  return (
+    <form onSubmit={go} style={{ marginTop: 16 }}>
+      <label style={{ display: 'block', fontSize: 13, color: '#666', marginBottom: 6 }}>Installed the app? Paste your dashboard link here:</label>
+      <input value={val} onChange={(e) => { setVal(e.target.value); setErr('') }} placeholder="https://www.collectrbrief.com/dashboard?id=..." autoCapitalize="off" autoCorrect="off" style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', fontSize: 16, border: '1px solid #ccc', borderRadius: 8 }} />
+      {err && <p style={{ color: '#b00020', fontSize: 13, margin: '6px 0 0' }}>{err}</p>}
+      <button type="submit" className="btn btn-primary" style={{ marginTop: 10 }}>Open dashboard</button>
+    </form>
+  )
+}
+
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 export default function Dashboard() {
@@ -620,6 +644,7 @@ export default function Dashboard() {
       <div className={styles.wrapper}><div className="card">
         <h2 className={styles.stepTitle}>Link invalid or expired</h2>
         <p className={styles.stepSub}>Use the "My dashboard" link from your most recent brief email to access this page.</p>
+        <PasteLink />
       </div></div>
     </div>
   )
