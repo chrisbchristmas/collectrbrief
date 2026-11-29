@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
+import useSeo from '../hooks/useSeo.js'
 
 const API = import.meta.env.VITE_API_URL || ''
 
 export default function Admin() {
+  useSeo({ noindex: true })
   const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem('cb_admin_key') || '')
   const [authed, setAuthed] = useState(false)
   const [error, setError] = useState('')

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import useSeo from '../hooks/useSeo.js'
 import styles from './Onboarding.module.css'
 
 const NICHES = [
@@ -8,6 +9,7 @@ const NICHES = [
 ]
 
 export default function Preferences() {
+  useSeo({ noindex: true })
   const [params] = useSearchParams()
   const id = params.get('id')
   const token = params.get('token')

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import useSeo from '../hooks/useSeo.js'
 import styles from './Onboarding.module.css'
 
 const API = import.meta.env.VITE_API_URL || ''
@@ -9,6 +10,7 @@ const API = import.meta.env.VITE_API_URL || ''
 // add an item to their watchlist straight from an eBay/TCGplayer listing page
 // without retyping keywords from scratch.
 export default function AddItem() {
+  useSeo({ noindex: true })
   const [params] = useSearchParams()
   const id = params.get('id')
   const token = params.get('token')

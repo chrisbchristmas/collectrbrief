@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import useSeo from '../hooks/useSeo.js'
 import styles from './Success.module.css'
 
 const REASONS = [
@@ -12,6 +13,7 @@ const REASONS = [
 ]
 
 export default function Unsubscribe() {
+  useSeo({ noindex: true })
   const [params] = useSearchParams()
   const id = params.get('id')
   const t = params.get('t')

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts'
+import useSeo from '../hooks/useSeo.js'
 import styles from './Onboarding.module.css'
 
 const NICHES = [
@@ -589,6 +590,7 @@ function PasteLink() {
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 export default function Dashboard() {
+  useSeo({ noindex: true })
   const [params] = useSearchParams()
   let id = params.get('id')
   let token = params.get('token')

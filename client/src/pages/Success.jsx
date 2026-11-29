@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import useSeo from '../hooks/useSeo.js'
 import styles from './Success.module.css'
 
 export default function Success() {
+  useSeo({ noindex: true })
   const [params] = useSearchParams()
   const sessionId = params.get('session_id')
   const [status, setStatus] = useState('loading')

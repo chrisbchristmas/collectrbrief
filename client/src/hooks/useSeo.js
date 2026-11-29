@@ -7,7 +7,7 @@ import { useEffect } from 'react'
  * crawlers that render JS (Googlebot does), but a raw curl of the HTML will still
  * show the static index.html defaults. Good enough for SEO purposes here.
  */
-export default function useSeo({ title, description, path }) {
+export default function useSeo({ title, description, path, noindex }) {
   useEffect(() => {
     if (title) document.title = title
 
@@ -43,5 +43,12 @@ export default function useSeo({ title, description, path }) {
       }
       canonical.setAttribute('href', `https://www.collectrbrief.com${path}`)
     }
-  }, [title, description, path])
+    if (noindex) {
+      let r = document.querySelector('meta[name="robots"]')
+      if (!r) { r = document.createElement('meta'); r.setAttribute('name', 'robots'); document.head.appendChild(r) }
+      const prev = r.getAttribute('content')
+      r.setAttribute('content', 'noindex,nofollow')
+      return () => { if (prev) r.setAttribute('content', prev); else r.remove() }
+    }
+  }, [title, description, path, noindex])
 }
