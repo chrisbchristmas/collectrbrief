@@ -13,6 +13,7 @@ import supportRouter from './routes/support.js';
 import { scheduleBriefJob } from './jobs/sendBriefs.js';
 import { scheduleTrialNudgeJob } from './jobs/trialNudges.js';
 import { scheduleSnapshotJob } from './jobs/snapshotPrices.js';
+import { applyApiLimits } from './utils/rateLimit.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -28,25 +29,8 @@ app.use(cors({
 }));
 app.use(express.json());
 
-// Lightweight per-IP rate limiting (in memory; single Render instance). Stripe webhooks are exempt.
-function rateLimit({ windowMs, max, name }) {
-  const hits = new Map();
-  setInterval(() => { const cut = Date.now() - windowMs; for (const [k, v] of hits) if (v[v.length - 1] < cut) hits.delete(k); }, windowMs).unref();
-  return (req, res, next) => {
-    const now = Date.now();
-    const arr = (hits.get(req.ip) || []).filter(t => now - t < windowMs);
-    if (arr.length >= max) {
-      res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return res.status(429).json({ error: 'Too many requests, please slow down.' });
-    }
-    arr.push(now); hits.set(req.ip, arr);
-    next();
-  };
-}
-const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 600 });
-const writeLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40 });
-app.use('/api', (req, res, next) => req.path.startsWith('/webhooks') ? next() : apiLimiter(req, res, next));
-app.use('/api', (req, res, next) => (req.method === 'POST' && !req.path.startsWith('/webhooks') && !req.path.startsWith('/admin')) ? writeLimiter(req, res, next) : next());
+// Per-IP rate limiting (in memory; single Render instance). Stripe webhooks are exempt. See utils/rateLimit.js.
+applyApiLimits(app);
 
 // Health check
 app.get('/health', (req, res) => res.json({ status: 'ok', ts: new Date().toISOString() }));

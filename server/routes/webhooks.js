@@ -6,11 +6,8 @@ import { sendWelcome } from '../services/emailer.js';
 
 const router = Router();
 
-// Event de-duplication: Stripe retries and replays must not resend welcome emails or double-credit referrals.
-let dedupeReady;
-const ensureDedupe = () => (dedupeReady ||= query(
-  `CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, received_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`
-).catch((e) => { dedupeReady = null; throw e; }));
+// Event de-duplication (table stripe_events, created at startup by db/schema.sql):
+// Stripe retries and replays must not resend welcome emails or double-credit referrals.
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
 // POST /api/webhooks/stripe
@@ -34,7 +31,6 @@ router.post('/stripe', async (req, res) => {
   console.log(`[Webhook] ${event.type}`);
 
   try {
-    await ensureDedupe();
     const claim = await query('INSERT INTO stripe_events (id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id', [event.id]);
     if (claim.rows.length === 0) return res.status(200).json({ received: true, duplicate: true });
   } catch (e) {
@@ -58,25 +54,38 @@ router.post('/stripe', async (req, res) => {
         [session.customer, session.subscription, subscriberId, session.payment_status === 'paid' ? 'active' : 'trialing']
       );
 
-      // Referral credit: give the referrer one free month (Stripe balance credit)
-      // Fires once per referred subscriber (referral_credited flag).
+      // Referral credit: give the referrer one free month (Stripe balance credit), once per referred subscriber.
+      // The referral_credited flag is CLAIMED first, in one atomic UPDATE, and only then is Stripe called:
+      // a replayed event (or a concurrent delivery) finds the flag already set and can never credit twice.
       try {
-        const refRow = await query(
-          `SELECT s.referred_by, r.stripe_customer_id AS referrer_customer, r.email AS referrer_email
-           FROM subscribers s
-           LEFT JOIN subscribers r ON r.id = s.referred_by
-           WHERE s.id=$1 AND s.referred_by IS NOT NULL AND s.referral_credited = FALSE`,
+        const claimed = await query(
+          `UPDATE subscribers s
+           SET referral_credited = TRUE
+           FROM subscribers r
+           WHERE s.id=$1 AND s.referral_credited = FALSE
+             AND r.id = s.referred_by AND r.stripe_customer_id IS NOT NULL
+           RETURNING r.stripe_customer_id AS referrer_customer, r.email AS referrer_email`,
           [subscriberId]
         );
-        if (refRow.rows.length > 0 && refRow.rows[0].referrer_customer) {
+        if (claimed.rows.length > 0) {
           const monthlyPriceCents = Number(process.env.REFERRAL_CREDIT_CENTS || 999);
-          await stripe.customers.createBalanceTransaction(refRow.rows[0].referrer_customer, {
-            amount: -monthlyPriceCents, // negative = credit toward future invoices
-            currency: 'usd',
-            description: 'CollectrBrief referral credit — 1 month free',
-          }, { idempotencyKey: `referral-credit-${subscriberId}` }); // retry-safe: no double credit if the flag write below fails
-          await query(`UPDATE subscribers SET referral_credited = TRUE WHERE id=$1`, [subscriberId]);
-          console.log(`[Webhook] Referral credit granted to ${refRow.rows[0].referrer_email}`);
+          try {
+            await stripe.customers.createBalanceTransaction(claimed.rows[0].referrer_customer, {
+              amount: -monthlyPriceCents, // negative = credit toward future invoices
+              currency: 'usd',
+              description: 'CollectrBrief referral credit — 1 month free',
+            }, { idempotencyKey: `referral-credit-${subscriberId}` });
+            console.log(`[Webhook] Referral credit granted to ${claimed.rows[0].referrer_email}`);
+          } catch (e) {
+            // Release the claim only when Stripe definitely rejected the request (4xx: nothing was created).
+            // On a timeout / 5xx the credit may have gone through, so the claim stays and this needs a manual check.
+            if (e.statusCode >= 400 && e.statusCode < 500) {
+              await query(`UPDATE subscribers SET referral_credited = FALSE WHERE id=$1`, [subscriberId]).catch(() => {});
+            } else {
+              console.error(`[Webhook] Referral credit for subscriber ${subscriberId} is UNCONFIRMED (claim kept) — check the referrer's Stripe balance`);
+            }
+            throw e;
+          }
         }
       } catch (e) {
         console.error('[Webhook] Referral credit failed:', e.message);

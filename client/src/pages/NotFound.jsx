@@ -1,13 +1,7 @@
-import { useEffect } from 'react'
+import useSeo from '../hooks/useSeo.js'
 
 export default function NotFound() {
-  useEffect(() => {
-    document.title = 'Page not found | CollectrBrief'
-    let m = document.querySelector('meta[name="robots"]')
-    if (!m) { m = document.createElement('meta'); m.setAttribute('name', 'robots'); document.head.appendChild(m) }
-    m.setAttribute('content', 'noindex')
-    return () => m.setAttribute('content', 'index,follow')
-  }, [])
+  useSeo({ title: 'Page not found | CollectrBrief', noindex: true })
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontFamily: 'Inter, system-ui, sans-serif' }}>
       <div>

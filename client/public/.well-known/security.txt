@@ -1,0 +1,4 @@
+Contact: mailto:hello@collectrbrief.com
+Expires: 2027-11-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://www.collectrbrief.com/.well-known/security.txt

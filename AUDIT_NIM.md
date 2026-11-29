@@ -106,3 +106,12 @@
 3. **Stripe webhook dedupe migration** — Move `stripe_events` table creation to `runMigrations()` startup script.  
 4. **API rate limiting** — Deploy Redis-backed `express-rate-limit` on all `/api/*` routes (especially `/api/subscribers`, `/api/admin`, `/api/webhooks`).  
 5. **PWA `start_url` auth gate** — Change manifest `start_url` to `"/app?source=pwa"` (public page) and handle auth redirect inside the app.
+## Fix status (2026-11-29)
+- #1 Soft-404: build now writes one HTML file per route plus `404.html` (client/scripts/prerender.mjs). Real 404s additionally require removing the `/* -> /index.html` rewrite on the Render static site.
+- #3 Dedupe table: `stripe_events` is created by db/schema.sql at startup.
+- #4 Rate limiting: in server/utils/rateLimit.js; 429 path covered by `node scripts/test-rate-limit.mjs` (server/). Retry-After now reports the real wait.
+- #8 Referral double-grant: `referral_credited` is claimed atomically before the Stripe call.
+- #10 Prerender: the 7 public pages ship rendered HTML and their own title/description/canonical/OG tags.
+- #11 Sitemap: `<lastmod>` on both sitemaps; client sitemap.xml is generated from the route list.
+- #16 security.txt added.
+- Not done: #12 iOS splash screens, #13-#15 and #18-#20 (tests/CI, migrations as pre-deploy, cron service, TypeScript, structured logging, webhook 503).

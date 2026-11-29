@@ -127,3 +127,11 @@ ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS winback_sent_at TIMESTAMPTZ;
 -- Discord webhook for instant price alerts (optional, subscriber-provided)
 ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS discord_webhook_url TEXT;
 
+-- === v7 additions (idempotent) ===
+
+-- Stripe webhook event de-duplication (was created lazily on the first webhook; now part of startup migrations)
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id          TEXT PRIMARY KEY,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+

@@ -144,15 +144,19 @@ router.get('/trending', async (req, res, next) => {
 router.get(['/sitemap.xml', '/sitemap-content.xml'], async (req, res, next) => {
   try {
     const apiOrigin = process.env.API_ORIGIN || 'https://collectrbrief-api.onrender.com';
-    const nicheRows = await query(`SELECT DISTINCT niche_slug FROM market_pages`);
+    // lastmod = the week each page was last regenerated.
+    const nicheRows = await query(`SELECT niche_slug, MAX(week_of)::text AS lastmod FROM market_pages GROUP BY niche_slug ORDER BY niche_slug`);
+    const latest = (await query(
+      `SELECT (SELECT MAX(week_of)::text FROM sample_briefs) AS sample, (SELECT MAX(week_of)::text FROM trending_pages) AS trending`
+    )).rows[0] || {};
     const urls = [
-      { loc: `${apiOrigin}/sample`, changefreq: 'weekly', priority: '0.8' },
-      { loc: `${apiOrigin}/trending`, changefreq: 'weekly', priority: '0.8' },
-      ...nicheRows.rows.map(r => ({ loc: `${apiOrigin}/market/${r.niche_slug}`, changefreq: 'weekly', priority: '0.7' })),
+      { loc: `${apiOrigin}/sample`, lastmod: latest.sample, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${apiOrigin}/trending`, lastmod: latest.trending, changefreq: 'weekly', priority: '0.8' },
+      ...nicheRows.rows.map(r => ({ loc: `${apiOrigin}/market/${r.niche_slug}`, lastmod: r.lastmod, changefreq: 'weekly', priority: '0.7' })),
     ];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map(u => `  <url>\n    <loc>${u.loc}</loc>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`).join('\n')}
+${urls.map(u => `  <url>\n    <loc>${u.loc}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ''}    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`).join('\n')}
 </urlset>`;
     res.setHeader('Content-Type', 'application/xml');
     res.send(xml);

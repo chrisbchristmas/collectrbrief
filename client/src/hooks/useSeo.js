@@ -1,13 +1,16 @@
 import { useEffect } from 'react'
 
 /**
- * Sets document title + meta description/canonical/OG tags client-side for a route.
- * This SPA has no react-helmet / SSR — index.html's static tags only cover "/".
- * These updates apply after hydration; they are visible to real browsers and to
- * crawlers that render JS (Googlebot does), but a raw curl of the HTML will still
- * show the static index.html defaults. Good enough for SEO purposes here.
+ * Sets document title + meta description/canonical/OG tags for a route.
+ *
+ * In the browser this updates the tags on client-side navigation. At build time
+ * (scripts/prerender.mjs renders each route in Node) the same values are recorded
+ * and written into that route's static HTML file, so raw HTML, link previews and
+ * non-JS crawlers see the per-route tags too.
  */
 export default function useSeo({ title, description, path, noindex }) {
+  if (typeof document === 'undefined') globalThis.__CB_SEO__ = { title, description, path, noindex }
+
   useEffect(() => {
     if (title) document.title = title
 
@@ -46,9 +49,10 @@ export default function useSeo({ title, description, path, noindex }) {
     if (noindex) {
       let r = document.querySelector('meta[name="robots"]')
       if (!r) { r = document.createElement('meta'); r.setAttribute('name', 'robots'); document.head.appendChild(r) }
-      const prev = r.getAttribute('content')
       r.setAttribute('content', 'noindex,nofollow')
-      return () => { if (prev) r.setAttribute('content', prev); else r.remove() }
+      // Always drop the tag on leave (a prerendered private page ships it in its static head,
+      // so "restore the previous value" would leave the next public page marked noindex).
+      return () => r.remove()
     }
   }, [title, description, path, noindex])
 }
