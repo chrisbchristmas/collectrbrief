@@ -1,5 +1,5 @@
 // CollectrBrief service worker — app-shell caching only. Never touches /api or cross-origin requests.
-const VERSION = 'cb-v1'
+const VERSION = 'cb-__BUILD__' // __BUILD__ is replaced with the build timestamp by vite.config.js
 const SHELL = ['/', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest']
 
 self.addEventListener('install', (e) => {
@@ -23,7 +23,15 @@ self.addEventListener('fetch', (e) => {
 
   // Page navigations: network first, fall back to cached shell so the app opens offline.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/')))
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          // Keep the offline shell fresh so it never points at purged assets.
+          if (res.ok && url.pathname === '/') { const copy = res.clone(); caches.open(VERSION).then((c) => c.put('/', copy)) }
+          return res
+        })
+        .catch(() => caches.match('/'))
+    )
     return
   }
 
