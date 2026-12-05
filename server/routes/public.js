@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { query } from '../db/index.js';
 import { verifyToken } from '../utils/token.js';
 import { fetchSoldSales, computeTrend, computeInsights } from '../services/cardhedge.js';
+import { COMPARISONS, renderComparePage, renderCompareIndex } from '../services/comparePages.js';
 
 const router = Router();
 
@@ -137,6 +138,18 @@ router.get('/trending', async (req, res, next) => {
   }
 });
 
+// GET /compare, /compare/:slug — static "CollectrBrief vs X" SEO pages
+router.get('/compare', (req, res) => {
+  res.setHeader('Content-Type', 'text/html');
+  res.send(withOrigin(renderCompareIndex()));
+});
+router.get('/compare/:slug', (req, res) => {
+  const html = renderComparePage(String(req.params.slug).toLowerCase().replace(/[^a-z0-9-]/g, ''));
+  if (!html) return res.status(404).send(shell('Not found', '<p>No such comparison.</p>'));
+  res.setHeader('Content-Type', 'text/html');
+  res.send(withOrigin(html));
+});
+
 // GET /sitemap.xml — sitemap for THIS domain's own content pages (sample, market/*, trending).
 // Kept separate from the client's sitemap.xml since these pages are served from
 // collectrbrief-api.onrender.com, a different origin — Google Search Console
@@ -152,6 +165,8 @@ router.get(['/sitemap.xml', '/sitemap-content.xml'], async (req, res, next) => {
     const urls = [
       { loc: `${apiOrigin}/sample`, lastmod: latest.sample, changefreq: 'weekly', priority: '0.8' },
       { loc: `${apiOrigin}/trending`, lastmod: latest.trending, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${apiOrigin}/compare`, changefreq: 'monthly', priority: '0.6' },
+      ...COMPARISONS.map(c => ({ loc: `${apiOrigin}/compare/${c.slug}`, changefreq: 'monthly', priority: '0.7' })),
       ...nicheRows.rows.map(r => ({ loc: `${apiOrigin}/market/${r.niche_slug}`, lastmod: r.lastmod, changefreq: 'weekly', priority: '0.7' })),
     ];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -169,7 +184,7 @@ ${urls.map(u => `  <url>\n    <loc>${u.loc}</loc>\n${u.lastmod ? `    <lastmod>$
 router.get('/robots.txt', (req, res) => {
   const apiOrigin = process.env.API_ORIGIN || 'https://collectrbrief-api.onrender.com';
   res.setHeader('Content-Type', 'text/plain');
-  res.send(`User-agent: *\nAllow: /sample\nAllow: /market/\nAllow: /trending\nDisallow: /b/\nDisallow: /api/\nSitemap: ${apiOrigin}/sitemap-content.xml\n`);
+  res.send(`User-agent: *\nAllow: /sample\nAllow: /market/\nAllow: /trending\nAllow: /compare\nDisallow: /b/\nDisallow: /api/\nSitemap: ${apiOrigin}/sitemap-content.xml\n`);
 });
 
 // GET /google11c1ff63d4017769.html — Search Console ownership verification file
