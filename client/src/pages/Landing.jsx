@@ -401,7 +401,8 @@ export default function Landing() {
             Compare:{' '}
             <a href="/compare/card-ladder" style={{ color: '#888', marginRight: '1.25rem' }}>vs Card Ladder</a>
             <a href="/compare/130point" style={{ color: '#888', marginRight: '1.25rem' }}>vs 130point</a>
-            <a href="/compare/pricecharting" style={{ color: '#888' }}>vs PriceCharting</a>
+            <a href="/compare/pricecharting" style={{ color: '#888', marginRight: '1.25rem' }}>vs PriceCharting</a>
+            <a href="/compare/collectr" style={{ color: '#888' }}>vs Collectr</a>
           </p>
         </div>
       </footer>

@@ -10,6 +10,7 @@ import Legal from './pages/Legal.jsx'
 import CompareCardLadder from './pages/CompareCardLadder.jsx'
 import Compare130point from './pages/Compare130point.jsx'
 import ComparePriceCharting from './pages/ComparePriceCharting.jsx'
+import CompareCollectr from './pages/CompareCollectr.jsx'
 import AddItem from './pages/AddItem.jsx'
 import AppDownload from './pages/AppDownload.jsx'
 import NotFound from './pages/NotFound.jsx'
@@ -39,6 +40,7 @@ export const ROUTES = [
   { path: '/compare/card-ladder', element: <CompareCardLadder />, prerender: true, sitemap: ['monthly', '0.8'] },
   { path: '/compare/130point', element: <Compare130point />, prerender: true, sitemap: ['monthly', '0.8'] },
   { path: '/compare/pricecharting', element: <ComparePriceCharting />, prerender: true, sitemap: ['monthly', '0.8'] },
+  { path: '/compare/collectr', element: <CompareCollectr />, prerender: true, sitemap: ['monthly', '0.8'] },
   { path: '/app', element: <AppDownload />, prerender: true, sitemap: ['monthly', '0.7'] },
   { path: '/legal', element: <Legal />, prerender: true, sitemap: ['yearly', '0.3'] },
   { path: '/success', element: <Success />, noindex: true },
