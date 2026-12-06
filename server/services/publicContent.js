@@ -115,7 +115,7 @@ export async function generateTrendingPage(weekOf) {
   return html;
 }
 
-async function fetchItems(items) {
+export async function fetchItems(items) {
   const results = await Promise.allSettled(
     items.map(async (item) => {
       const sales = await fetchSoldSales(item.keywords, { limit: 20, daysBack: 7 }).catch(() => []);

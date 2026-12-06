@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { query } from '../db/index.js';
 import { verifyToken } from '../utils/token.js';
 import { fetchSoldSales, computeTrend, computeInsights } from '../services/cardhedge.js';
+import { MARKET_NICHES, fetchItems } from '../services/publicContent.js';
 
 const router = Router();
 
@@ -68,6 +69,42 @@ router.post('/api/public/price-check', async (req, res, next) => {
     ).catch(err => console.warn('[PriceCheck] Lead insert failed:', err.message));
 
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/public/weekly-movers — this week's movers with their recent sold listings.
+// Data feed for the video pipeline. Same lookups as the /trending page, so no per-IP
+// limit; a 30-min in-memory cache protects the upstream card-data quota instead.
+let moversCache = { at: 0, data: null };
+router.get('/api/public/weekly-movers', async (req, res, next) => {
+  try {
+    if (!moversCache.data || Date.now() - moversCache.at > 30 * 60 * 1000) {
+      const ranked = [];
+      for (const niche of MARKET_NICHES) {
+        const items = await fetchItems(niche.items).catch(() => []);
+        for (const it of items) ranked.push({ ...it, niche: niche.name });
+      }
+      ranked.sort((a, b) => Math.abs(b.trend.pctChange || 0) - Math.abs(a.trend.pctChange || 0));
+      moversCache = {
+        at: Date.now(),
+        data: {
+          generatedAt: new Date().toISOString(),
+          movers: ranked.slice(0, 12).map((it, i) => ({
+            rank: i + 1,
+            label: it.label,
+            keywords: it.keywords,
+            niche: it.niche,
+            trend: it.trend,
+            sales: it.sales.slice(0, 10).map(s => ({
+              title: s.title, price: s.price, source: s.source, date: s.date, grader: s.grader, grade: s.grade,
+            })),
+          })),
+        },
+      };
+    }
+    res.json(moversCache.data);
   } catch (err) {
     next(err);
   }
