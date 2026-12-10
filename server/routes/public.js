@@ -110,6 +110,24 @@ router.get('/api/public/weekly-movers', async (req, res, next) => {
   }
 });
 
+// POST /api/public/list-signup — { email }: free weekly-sample list. Reuses price_check_leads (keywords='weekly-list').
+router.post('/api/public/list-signup', async (req, res, next) => {
+  try {
+    const ip = req.headers['cf-connecting-ip'] || req.ip;
+    if (isRateLimited(ip)) return res.status(429).json({ error: 'Too many requests — try again later.' });
+    const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Invalid email address' });
+    await query(
+      `INSERT INTO price_check_leads (email, keywords) SELECT $1, 'weekly-list'
+       WHERE NOT EXISTS (SELECT 1 FROM price_check_leads WHERE email=$1 AND keywords='weekly-list')`,
+      [email]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /b/:briefId — tokenized shareable brief
 router.get('/b/:briefId', async (req, res, next) => {
   try {

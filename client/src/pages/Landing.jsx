@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import styles from './Landing.module.css'
 import PriceCheck from '../components/PriceCheck.jsx'
+import ListSignup from '../components/ListSignup.jsx'
 import SupportButton from '../components/SupportButton.jsx'
 
 const NICHES = [
@@ -162,6 +163,8 @@ export default function Landing() {
 
         <PriceCheck onSubscribeClick={() => navigate('/subscribe')} />
       </section>
+
+      <ListSignup />
 
       {/* SAMPLE BRIEF PREVIEW */}
       <section className={styles.preview}>
