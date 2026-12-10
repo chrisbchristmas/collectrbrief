@@ -1,5 +1,5 @@
 /* Landing.module.css */
-.page { min-height: 100vh; }
+.page { min-height: 100vh; overflow-x: clip; }
 
 .nav {
   display: flex;

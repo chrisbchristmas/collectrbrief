@@ -1,0 +1,10 @@
+import assert from 'node:assert';
+process.env.DATABASE_URL ||= 'postgres://x@localhost/x';
+const m = await import('./services/cardhedge.js');
+const s=(title,price)=>({title,price});
+let r=m.filterRelevant([s('2022 Pokemon Sword & Shield GO Holo Charizard #10 PSA 10',415),s('Pokemon Japanese Mega Inferno X MUR Mega Charizard X ex',1750),s('1999 Pokemon Base Set Charizard Holo #4 PSA 10',500),s('Charizard base set lot of 5',30)],'Charizard base set PSA 10');
+assert.deepStrictEqual(r.map(x=>x.price),[500]);
+r=m.filterRelevant([s('Japanese Charizard base set PSA 10',900)],'Charizard base set japanese PSA 10'); assert.equal(r.length,1);
+r=m.trimSalesOutliers([40,45,50,55,60,1750].map(p=>s('x',p))); assert.ok(!r.some(x=>x.price===1750));
+r=m.filterRelevant([s('Shohei Ohtani 2018 Topps Update #US1 PSA 10',300),s('Shohei Ohtani Heritage Chrome',99)],'Shohei Ohtani 2018 Topps Update PSA 10'); console.log(r.map(x=>x.price));
+console.log('ok');

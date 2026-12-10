@@ -94,7 +94,43 @@ export async function fetchSoldSales(keywords, options = {}) {
     .filter(s => !s.date || Date.now() - new Date(s.date).getTime() <= daysBack * 86400000)
     .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
-  return merged.slice(0, Math.max(limit, 50));
+  // Relevance + outlier trim happen here so the listed sales, avg and range
+  // in every brief/page are computed from the same clean set.
+  const clean = trimSalesOutliers(filterRelevant(merged, keywords));
+  return clean.slice(0, Math.max(limit, 50));
+}
+
+const GRADE_RE = /\b(PSA|BGS|SGC|CGC|CSG|TAG|HGA)\s*-?\s*\d{1,2}(?:\.\d)?\b/gi;
+const STOP = new Set(['the', 'and', 'of', 'card', 'cards', 'a', 'in', 'rookie', 'rc', 'graded', 'gem', 'mint']);
+const FOREIGN_RE = /\b(japanese|japan|jpn|korean|chinese|german|french|italian|spanish|thai|indonesian)\b/i;
+const LOT_RE = /\b(lot|bundle|set of|you pick|pick your|choose your)\b/i;
+
+/**
+ * Keep only sales whose title matches the requested card: >=75% of the query's
+ * meaningful words must appear, and foreign-language prints / multi-card lots
+ * are dropped unless the query asks for them. Prevents e.g. a Japanese Mega
+ * Charizard from polluting a "Charizard base set PSA 10" result.
+ * shortcut: word-overlap, not a card database; upgrade if mismatches persist.
+ */
+export function filterRelevant(sales, keywords) {
+  const q = String(keywords || '').toLowerCase();
+  const words = q.replace(GRADE_RE, ' ').split(/[^a-z0-9]+/).filter(w => w && !STOP.has(w));
+  if (words.length === 0) return sales;
+  const need = Math.ceil(words.length * 0.75);
+  const wantsForeign = FOREIGN_RE.test(q);
+  const wantsLot = LOT_RE.test(q);
+  return sales.filter(s => {
+    const t = String(s.title || '').toLowerCase();
+    if (!wantsForeign && FOREIGN_RE.test(t)) return false;
+    if (!wantsLot && LOT_RE.test(t)) return false;
+    return words.filter(w => t.includes(w)).length >= need;
+  });
+}
+
+/** Drop sales priced outside the median band so listed sales match avg/range. */
+export function trimSalesOutliers(sales) {
+  const band = new Set(trimOutliers(sales.map(s => s.price).filter(p => p > 0)));
+  return sales.filter(s => band.has(s.price));
 }
 
 /**
