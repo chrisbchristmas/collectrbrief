@@ -94,7 +94,7 @@ def emit(line, url):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ratio", type=float, default=0.7)
+    ap.add_argument("--ratio", type=float, default=0.6)
     ap.add_argument("--miles", type=float, default=45)
     a = ap.parse_args()
     movers = get("https://collectrbrief-api.onrender.com/api/public/weekly-movers")["movers"]
@@ -107,17 +107,19 @@ def main():
         cap = med * a.ratio
         # the eBay listing must be the graded card the comp is about, so require the keywords' tokens in the title
         need = [w.lower() for w in m["keywords"].split()]
-        ok = lambda title: all(w in title.lower() for w in need)
+        # comps are English/base-card medians: drop Japanese etc. (wrong comp) and shill/placeholder titles
+        bad = re.compile(r"japan|jp|chinese|korean|indonesia|lot|read desc|chance|break|custom|fan made", re.I)
+        ok = lambda title: all(w in title.lower() for w in need) and not bad.search(title)
         try:
             for p, title, url in ebay_listings(m["keywords"], token, cap):
-                if ok(title):
+                if ok(title) and p >= med * 0.25:
                     emit(f"EBAY  ${p:.0f} (comp ${med:.0f}) {title[:70]} {url}", url)
         except Exception as e:
             print("EBAY ERR", m["label"], e)
         try:
             for c in fb_listings(m["keywords"]):
                 card = parse_card(c)
-                if not card or card[0] > cap or not ok(card[1]):
+                if not card or card[0] > cap or card[0] < med * 0.25 or not ok(card[1]):
                     continue
                 loc = geocode(card[2] if "," in card[2] else card[2] + ", FL", cache)
                 d = miles(home, loc) if loc else None
