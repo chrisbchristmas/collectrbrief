@@ -21,6 +21,40 @@ const withOrigin = html => String(html)
   .split(LEGACY_ORIGIN).join(publicOrigin())
   .split(encodeURIComponent(LEGACY_ORIGIN)).join(encodeURIComponent(publicOrigin()));
 
+
+// Serve-time SEO pass for baked pages: guarantee one <h1> and a JSON-LD block.
+// Pages are stored in the DB at generation time, so patching here fixes old and new rows.
+const attr = (html, re) => (html.match(re) || [])[1] || '';
+const jsonLdSafe = o => JSON.stringify(o).replace(/</g, '\u003c');
+function seoify(html, type = 'WebPage') {
+  let out = String(html);
+  const title = attr(out, /<title>([^<]*)<\/title>/).replace(/\s*[·|]\s*CollectrBrief\s*$/, '').trim();
+  if (!/<h1[\s>]/i.test(out) && title) {
+    out = out.replace(
+      /<p style="([^"]*)">\s*SAMPLE BRIEF[^<]*<\/p>/,
+      (_m, st) => `<h1 style="${st};font-weight:400">${title}</h1>`
+    );
+  }
+  if (!/application\/ld\+json/i.test(out) && title) {
+    const url = attr(out, /<link rel="canonical" href="([^"]+)"/);
+    const description = attr(out, /<meta name="description" content="([^"]*)"/)
+      .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    const site = process.env.CLIENT_ORIGIN || 'https://www.collectrbrief.com';
+    const ld = {
+      '@context': 'https://schema.org',
+      '@type': type,
+      name: title,
+      ...(description && { description }),
+      ...(url && { url }),
+      inLanguage: 'en',
+      isPartOf: { '@type': 'WebSite', name: 'CollectrBrief', url: site },
+      publisher: { '@type': 'Organization', name: 'CollectrBrief', url: site },
+    };
+    out = out.replace('</head>', `<script type="application/ld+json">${jsonLdSafe(ld)}</script></head>`);
+  }
+  return out;
+}
+
 // Very light in-memory rate limit: max 8 lookups per IP per hour.
 // Resets on process restart — acceptable for a free-tier abuse guard.
 const rateLimitMap = new Map();
@@ -156,7 +190,7 @@ router.get('/sample', async (req, res, next) => {
       return res.status(404).send(shell('Coming soon', '<p>The sample brief is generated every Sunday. Check back shortly.</p>'));
     }
     res.setHeader('Content-Type', 'text/html');
-    res.send(withOrigin(injectCta(r.rows[0].html)));
+    res.send(seoify(withOrigin(injectCta(r.rows[0].html)), 'WebPage'));
   } catch (err) {
     next(err);
   }
@@ -172,7 +206,7 @@ router.get('/market/:nicheSlug', async (req, res, next) => {
     );
     if (r.rows.length === 0) return res.status(404).send(shell('Not found', '<p>No market page for this niche yet.</p>'));
     res.setHeader('Content-Type', 'text/html');
-    res.send(withOrigin(r.rows[0].html));
+    res.send(seoify(withOrigin(r.rows[0].html), 'CollectionPage'));
   } catch (err) {
     next(err);
   }
@@ -186,7 +220,7 @@ router.get('/trending', async (req, res, next) => {
       return res.status(404).send(shell('Coming soon', '<p>The trending leaderboard is generated every Sunday. Check back shortly.</p>'));
     }
     res.setHeader('Content-Type', 'text/html');
-    res.send(withOrigin(r.rows[0].html));
+    res.send(seoify(withOrigin(r.rows[0].html), 'CollectionPage'));
   } catch (err) {
     next(err);
   }
