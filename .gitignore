@@ -4,3 +4,5 @@ node_modules/
 .DS_Store
 client/dist/
 client/dist-ssr/
+scripts/geo_cache.json
+scripts/seen.json
