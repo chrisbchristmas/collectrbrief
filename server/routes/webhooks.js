@@ -1,5 +1,6 @@
 // routes/webhooks.js — Stripe webhook handler
 import { Router } from 'express';
+import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { query } from '../db/index.js';
 import { sendWelcome, sendPaymentFailed } from '../services/emailer.js';
@@ -13,6 +14,18 @@ const router = Router();
 // Event de-duplication (table stripe_events, created at startup by db/schema.sql):
 // Stripe retries and replays must not resend welcome emails or double-credit referrals.
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+
+// eBay marketplace account-deletion notifications (required to enable production API keys).
+// We store no eBay user data, so POST only acknowledges. GET answers eBay's endpoint challenge.
+router.get('/ebay-deletion', (req, res) => {
+  const { challenge_code: code } = req.query;
+  const token = process.env.EBAY_VERIFICATION_TOKEN;
+  if (!token || typeof code !== 'string') return res.sendStatus(400);
+  const endpoint = `${process.env.API_ORIGIN || 'https://collectrbrief-api.onrender.com'}/api/webhooks/ebay-deletion`;
+  const challengeResponse = createHash('sha256').update(code + token + endpoint).digest('hex');
+  res.json({ challengeResponse });
+});
+router.post('/ebay-deletion', (_req, res) => res.sendStatus(200));
 
 // POST /api/webhooks/stripe
 // Body is raw buffer (see index.js — mounted before json middleware)
