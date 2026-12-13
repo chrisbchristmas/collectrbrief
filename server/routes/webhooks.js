@@ -21,7 +21,7 @@ router.get('/ebay-deletion', (req, res) => {
   const { challenge_code: code } = req.query;
   const token = process.env.EBAY_VERIFICATION_TOKEN;
   if (!token || typeof code !== 'string') return res.sendStatus(400);
-  const endpoint = `${process.env.API_ORIGIN || 'https://collectrbrief-api.onrender.com'}/api/webhooks/ebay-deletion`;
+  const endpoint = process.env.EBAY_ENDPOINT_URL || 'https://collectrbrief-api.onrender.com/api/webhooks/ebay-deletion';
   const challengeResponse = createHash('sha256').update(code + token + endpoint).digest('hex');
   res.json({ challengeResponse });
 });
