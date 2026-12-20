@@ -131,7 +131,8 @@ export async function runTrialNudgeJob() {
        WHERE unsubscribed_at IS NOT NULL
          AND winback_sent_at IS NULL
          AND unsubscribed_at <= NOW() - INTERVAL '30 days'
-         AND unsubscribed_at >= NOW() - INTERVAL '32 days'`
+         AND unsubscribed_at >= NOW() - INTERVAL '32 days'
+         AND email NOT LIKE '%@example.com'`
     );
 
     for (const sub of winbackCandidates.rows) {
