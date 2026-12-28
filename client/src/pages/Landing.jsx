@@ -170,6 +170,7 @@ export default function Landing() {
       <section className={styles.preview}>
         <div className="container">
           <h2 className={styles.sectionTitle}>What lands in your inbox</h2>
+          <p style={{ textAlign: 'center', color: '#777', fontSize: '0.85rem', margin: '-0.5rem 0 1rem' }}>Illustrative example — figures are not live data. See the real sample brief above.</p>
           <div className={styles.emailMock}>
             <div className={styles.emailHeader}>
               <strong>CollectrBrief</strong>
@@ -205,7 +206,7 @@ export default function Landing() {
             gap: '1rem', maxWidth: 860, margin: '0 auto',
           }}>
             {[
-              { stat: '8 marketplaces', body: 'eBay, Goldin, TCGplayer, Lelands, SCP, Hake’s, REA & Fanatics Collect — one clean feed.' },
+              { stat: 'Multiple marketplaces', body: 'eBay, Goldin and TCGplayer, plus auction houses (Lelands, SCP, Hake’s, REA, Fanatics Collect) when they have fresh sales — one clean feed.' },
               { stat: 'Real sold prices', body: 'Actual completed sales — never asking prices or estimates. Check the sample brief and verify every listing yourself.' },
               { stat: 'True final prices', body: 'Best-offer sales show the negotiated price, not the sticker. Most trackers can\u2019t see this.' },
               { stat: 'No lock-in', body: '14-day free trial, cancel in two clicks from any email. Your data is deleted on request.' },

@@ -41,7 +41,7 @@ export default function Legal() {
 
         {/* Content */}
         <main className={styles.content}>
-          <p className={styles.effective}>Last updated: August 9, 2026</p>
+          <p className={styles.effective}>Last updated: December 27, 2026</p>
 
           {/* ─── TERMS OF SERVICE ─── */}
           <section id="terms" className={styles.section}>
@@ -50,7 +50,7 @@ export default function Legal() {
             <p>These Terms of Service ("Terms") govern your use of the CollectrBrief website at <strong>www.collectrbrief.com</strong> and any related services (collectively, the "Service"). By subscribing or using the Service you agree to these Terms. If you do not agree, do not use the Service.</p>
 
             <h2 className={styles.h2}>1. The Service</h2>
-            <p>CollectrBrief is a subscription newsletter that delivers weekly market data, sold-price summaries, and editorial commentary for collectibles categories including sports cards, Pokémon, comics, coins, and similar items. Content is sourced from publicly available marketplace data (eBay, Goldin, TCGplayer, Lelands, SCP Auctions, Hake's, REA, PriceCharting, and others) and supplemented with AI-generated analysis.</p>
+            <p>CollectrBrief is a subscription newsletter that delivers weekly market data, sold-price summaries, and editorial commentary for collectibles categories including sports cards, Pokémon, comics, coins, and similar items. Content is sourced from third-party marketplace and auction data (eBay, Goldin, TCGplayer, and, when recent sales are available, Lelands, SCP Auctions, Hake's, REA, Fanatics Collect and PriceCharting) and supplemented with AI-generated analysis.</p>
 
             <h2 className={styles.h2}>2. Subscription and Billing</h2>
             <p>CollectrBrief is offered on a monthly subscription basis at <strong>$9.99 per month</strong>. A 14-day free trial is available to new subscribers. Your credit card will be charged at the end of the trial period unless you cancel beforehand. Billing is handled by Stripe, Inc. and is subject to Stripe's terms and privacy policy. You authorise us to charge your payment method on a recurring monthly basis until you cancel.</p>
@@ -106,6 +106,9 @@ export default function Legal() {
               <li><strong>Resend</strong> — email delivery</li>
               <li><strong>Render</strong> — hosting and infrastructure</li>
               <li><strong>Neon</strong> — database hosting (PostgreSQL)</li>
+              <li><strong>Anthropic / OpenAI</strong> — AI-written commentary. Only item names and aggregate sold-price data are sent; never your email address or name.</li>
+              <li><strong>The Card API and PriceCharting</strong> — market and sold-price data. Only card and item search terms are sent; no subscriber personal data.</li>
+              <li><strong>Discord</strong> — only if you choose to add your own Discord webhook URL in Manage Preferences, to deliver alerts to your channel.</li>
             </ul>
 
             <h2 className={styles.h2}>4. Data Retention</h2>

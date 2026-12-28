@@ -12,7 +12,7 @@
 
 import { query } from '../db/index.js';
 
-const BASE_URL = 'https://thecardapi.com/api/v1/market';
+const BASE_URL = 'https://www.thecardapi.com/api/v1/market';
 const API_KEY = process.env.CARDHEDGE_API_KEY; // holds a thecardapi.com "tca_..." key
 const SNAPSHOT_SOURCE = 'thecardapi';
 const FREE_TIER_LOOKBACK_DAYS = 3;
