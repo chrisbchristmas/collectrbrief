@@ -11,7 +11,7 @@ export default function ComparePage({ competitor, path, title, description, intr
     <div className={styles.page}>
       <nav className={styles.nav}>
         <button className={styles.logo} onClick={() => navigate('/')}>CollectrBrief</button>
-        <button className="btn btn-primary" onClick={() => navigate('/subscribe')}>Get Your Brief →</button>
+        <a href="/subscribe" className={`btn btn-primary ${styles.btnLink}`}>Get Your Brief →</a>
       </nav>
 
       <section className={styles.hero}>
@@ -50,8 +50,8 @@ export default function ComparePage({ competitor, path, title, description, intr
         <h2>Stop checking prices manually</h2>
         <p>Get real sold prices and an AI buy/hold/watch take on your specific items, every Sunday. $9.99/month after a free 14-day trial.</p>
         <div className={styles.ctaButtons}>
-          <button className="btn btn-primary" onClick={() => navigate('/subscribe')}>Start My Free Trial</button>
-          <a href="/" className={styles.secondaryLink}>See a Sample Brief</a>
+          <a href="/subscribe" className={`btn btn-primary ${styles.btnLink}`}>Start My Free Trial</a>
+          <a href="/sample" className={styles.secondaryLink}>See a Sample Brief</a>
         </div>
       </section>
 

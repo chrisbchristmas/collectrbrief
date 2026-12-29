@@ -133,6 +133,12 @@
   justify-content: center;
   flex-wrap: wrap;
 }
+.btnLink {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.btnLink:hover { text-decoration: none; }
 .secondaryLink {
   display: inline-flex;
   align-items: center;
