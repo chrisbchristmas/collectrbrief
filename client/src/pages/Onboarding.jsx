@@ -153,7 +153,7 @@ export default function Onboarding() {
       <div className={styles.wrapper}>
         <div className="card" style={{ textAlign: 'center' }}>
           <div style={{ fontSize: '2.5rem' }}>📬</div>
-          <h2 className={styles.stepTitle}>Check your inbox</h2>
+          <h1 className={styles.stepTitle}>Check your inbox</h1>
           <p className={styles.stepSub}>
             We sent a confirmation link to <strong>{form.email}</strong>. Click it and your first brief arrives within a few minutes.
           </p>
@@ -186,7 +186,7 @@ export default function Onboarding() {
           {/* Step 0 — Details */}
           {step === 0 && (
             <div>
-              <h2 className={styles.stepTitle}>Tell us about yourself</h2>
+              <h1 className={styles.stepTitle}>Tell us about yourself</h1>
               <p className={styles.stepSub}>Takes 2 minutes. Your first brief arrives minutes after you finish, then every Sunday.</p>
               <div className={styles.field}>
                 <label>Email address *</label>
@@ -224,7 +224,7 @@ export default function Onboarding() {
           {/* Step 1 — Watchlist */}
           {step === 1 && (
             <div>
-              <h2 className={styles.stepTitle}>Build your watchlist</h2>
+              <h1 className={styles.stepTitle}>Build your watchlist</h1>
               <p className={styles.stepSub}>Add the specific items you want tracked. Be as specific as possible — e.g. "PSA 10 1999 Charizard Base Set" not just "Charizard".</p>
 
               {STARTER_PICKS[form.niche] && (
@@ -266,7 +266,7 @@ export default function Onboarding() {
           {/* Step 2 — Review */}
           {step === 2 && (
             <div>
-              <h2 className={styles.stepTitle}>{isFree ? 'Review & start free' : 'Review & start your trial'}</h2>
+              <h1 className={styles.stepTitle}>{isFree ? 'Review & start free' : 'Review & start your trial'}</h1>
               <p className={styles.stepSub}>
                 {isFree
                   ? 'Free for one item. No card needed.'
